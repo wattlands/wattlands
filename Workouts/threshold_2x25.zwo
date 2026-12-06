@@ -1,0 +1,13 @@
+<workout_file>
+    <name>Threshold 2×25</name>
+    <description>2×25 min bei 99 % FTP mit 8 min Pause. Ziel: Schwellenleistung halten und der Ermüdung widerstehen. Gesamt rund 84 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Threshold" />
+    </tags>
+    <workout>
+        <Warmup Duration="720" PowerLow="0.35" PowerHigh="0.7" Cadence="85" />
+        <IntervalsT Repeat="2" OnDuration="1500" OffDuration="480" OnPower="0.99" OffPower="0.5" Cadence="92" CadenceResting="80" />
+        <Cooldown Duration="360" PowerLow="0.65" PowerHigh="0.3" Cadence="80" />
+    </workout>
+</workout_file>

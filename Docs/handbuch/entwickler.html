@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wattlands Entwicklerhandbuch</title>
+<meta name="description" content="Aufbau, Build-Pipeline, Streckendaten, Tests und Server von Wattlands — das Entwicklerhandbuch zum Projekt.">
+<link rel="stylesheet" href="handbuch.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">Wattlands
+    <span class="book" data-lang="de">Entwicklerhandbuch</span>
+    <span class="book" data-lang="en" hidden>Developer Handbook</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="langswitch" role="group" aria-label="Sprache / Language">
+    <button type="button" data-lang="de" aria-pressed="true">Deutsch</button>
+    <button type="button" data-lang="en" aria-pressed="false">English</button>
+  </div>
+</header>
+
+<!-- ============================ DEUTSCH ============================ -->
+<div data-lang="de">
+<div class="frame">
+
+<nav class="toc" aria-label="Inhalt">
+  <p class="toc-title">Inhalt</p>
+  <ol>
+    <li><a href="#ueberblick">Überblick</a></li>
+    <li><a href="#aufbau">Projektaufbau</a></li>
+    <li><a href="#klassen">Klassenlandkarte</a>
+      <ol>
+        <li><a href="#klassen-kern">Kernklassen</a></li>
+        <li><a href="#klassen-bausteine">Bausteine</a></li>
+      </ol>
+    </li>
+    <li><a href="#strecke">Streckendaten</a></li>
+    <li><a href="#pipeline">Build-Pipeline</a></li>
+    <li><a href="#welt">Neue Welt anlegen</a></li>
+    <li><a href="#tests">Tests</a></li>
+    <li><a href="#server">Server</a></li>
+    <li><a href="#konventionen">Konventionen</a></li>
+    <li><a href="#flags">Entwickler-Flags</a></li>
+    <li><a href="#schuld">Offene Schuldposten</a></li>
+    <li><a href="#fehler">Fehlersuche</a></li>
+  </ol>
+</nav>
+
+<main id="de-inhalt">
+
+<h1>Wattlands — Entwicklerhandbuch</h1>
+<p class="subtitle">Wie das Spiel gebaut ist, wie Inhalte entstehen und wie ein Commit geprüft wird. Stand 8. November 2026, Projektversion 1.1.</p>
+
+<h2 id="ueberblick"><span class="num">01</span>Überblick</h2>
+
+<p class="lead">Wattlands ist ein Indoor-Radspiel auf Unreal Engine 5.8. Ein einziges C++-Runtime-Modul trägt das ganze Spiel; es gibt keine Blueprints im Spielpfad, auch die Oberfläche ist reines C++-UMG. Inhalte — Modelle, Materialien, Karten — entstehen in Python-Skripten, die den Editor headless ansteuern. Mehrspieler läuft über einen eigenen Python-Relay.</p>
+
+<div class="tablewrap">
+<table>
+<caption>Technische Eckdaten</caption>
+<thead><tr><th>Punkt</th><th>Wert</th><th>Ort</th></tr></thead>
+<tbody>
+<tr><td>Engine</td><td>Unreal Engine 5.8</td><td><code>Wattlands.uproject</code></td></tr>
+<tr><td>Runtime-Modul</td><td><code>Wattlands</code>, LoadingPhase <code>Default</code></td><td><code>Wattlands.uproject</code></td></tr>
+<tr><td>Ziele</td><td><code>Wattlands</code> (Game), <code>WattlandsEditor</code> (Editor)</td><td><code>Source/*.Target.cs</code></td></tr>
+<tr><td>GameMode</td><td><code>AWLGameMode</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
+<tr><td>Start- und Editor-Karte</td><td><code>/Game/Maps/Menu</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
+<tr><td>Rendering</td><td><code>SF_METAL_SM6</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
+<tr><td>Version</td><td>1.1</td><td><code>Config/DefaultGame.ini</code></td></tr>
+<tr><td>Plattformen</td><td>Paketierung nur macOS; Windows offen</td><td><code>Scripts/package_mac.sh</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Editor-Plugins sind auf den Editor beschränkt (<code>TargetAllowList: ["Editor"]</code>): <code>PythonScriptPlugin</code>, <code>EditorScriptingUtilities</code>, <code>ModelContextProtocol</code> samt Toolset-Plugins. Im Spielpaket sind sie nicht enthalten. Die macOS-Entitlements erlauben Netzwerkzugriff in beide Richtungen und <code>device.bluetooth</code>; ohne diese beiden Rechte findet das Spiel weder den Trainer noch den Server.</p>
+
+<h2 id="aufbau"><span class="num">02</span>Projektaufbau</h2>
+
+<p>Der Einstieg ist kurz: Die Engine lädt <code>/Game/Maps/Menu</code>, der GameMode spawnt Hud, Fahrer und — je Karte — die Straße. Danach laufen <code>AWLHud::Tick</code> (Menüzustand, Eingabe) und <code>AWLBike::Tick</code> (Physik, Kamera, Leistung) im Takt der Engine.</p>
+
+<pre><code>Menu (Karte)
+ └─ AWLGameMode::StartPlay        WLGameMode.cpp:180
+     ├─ AWLHud::BeginPlay         WLHud.cpp:221      Menüs, HUD, Geräte, Online
+     ├─ AWLBike (Pawn)            WLBike.cpp:568     Physik, Kamera, Leistung
+     └─ AWLRoad (Actor)           WLRoad.cpp:62      Spline, Netz, Landschaft
+</code></pre>
+
+<p>Abhängigkeiten des Moduls (<code>Source/Wattlands/Wattlands.Build.cs</code>): öffentlich Core, Engine, UMG, Slate, Landscape, HTTP, HTTPServer, Sockets, Networking, Json; privat XmlParser, RenderCore, RHI, AudioMixer. Dazu Laufzeitdaten (<code>Workouts/*.zwo</code> als Non-UFS) und die macOS-Frameworks CoreBluetooth und Security.</p>
+
+<p>Es gibt keine eigene GameInstance-Klasse. Der Netzwerkzustand hängt als <code>UGameInstanceSubsystem</code> mit <code>FTickableGameObject</code> an <code>UWLNet</code> und überlebt damit Kartenwechsel.</p>
+
+<h2 id="klassen"><span class="num">03</span>Klassenlandkarte</h2>
+
+<h3 id="klassen-kern">Kernklassen</h3>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Klasse</th><th>Verantwortung</th><th>Hauptschleife</th></tr></thead>
+<tbody>
+<tr><td><code>AWLGameMode</code></td><td>Spawnt Hud, Fahrer und Straße; startet Rennen und Gruppenfahrten; schreibt den Routing-Export.</td><td><code>Tick</code> → <code>SyncNet</code></td></tr>
+<tr><td><code>AWLHud</code></td><td>Menü- und HUD-Zustandsmaschine: Seiten, Zeilen, Aktionen, Geräte-, Workout- und Online-Abläufe.</td><td><code>Tick</code>, <code>TickMenu</code></td></tr>
+<tr><td><code>UWLHudWidget</code></td><td>Die Oberfläche selbst: Layout, Zeichnen, Eingabe. Reines C++-UMG, keine Widget-Blueprints.</td><td><code>NativeTick</code>, <code>TickMenuPanel</code></td></tr>
+<tr><td><code>AWLBike</code></td><td>Spieler-Pawn: Physik, Kamera, Leistung, Bots und ferne Fahrer, Segmente, Rennen.</td><td><code>Tick</code> mit Unter-Ticks für Tasten, Leistung, Kamera, Segmente</td></tr>
+<tr><td><code>AWLRoad</code></td><td>Prozedurale Straße je Welt: Formpunkte, Spline, Knoten und Kanten, Routen, Landschafts-Bake, Dekoration.</td><td>kein Tick; Aufbau in <code>Build</code></td></tr>
+<tr><td><code>UWLNet</code></td><td>Mehrspieler-Client: UDP, Snapshot-Interpolation, Chat, Rennen, Konto.</td><td><code>Tick</code>: Hello 1 Hz, Zustand 10 Hz</td></tr>
+<tr><td><code>UWLRecords</code></td><td>Bestzeiten je Segment und Route, Leistungsbestwerte; liegt in einem <code>USaveGame</code>.</td><td>—</td></tr>
+<tr><td><code>UWLProfile</code></td><td>Persistiertes Profil (<code>config=GameUserSettings</code>): Körpermaße, FTP, Einheiten, Sprache, HUD, Ausrüstung, Level und Abzeichen.</td><td>—</td></tr>
+<tr><td><code>WLPhysics</code></td><td>Reine Simulationsfunktionen ohne Zustand: Windschatten, Tempo, Kurvengrenze, Ausweichen, Griffigkeit.</td><td>aufgerufen aus <code>AWLBike::Tick</code></td></tr>
+<tr><td><code>WLWorlds</code></td><td>Weltliste mit Anzeigename und Freischaltlevel; Zuordnung Karte → Welt.</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="klassen-bausteine">Bausteine</h3>
+
+<p>Um die Kernklassen liegt eine Reihe klar abgegrenzter Namensräume und Hilfsklassen. Ein paar davon tragen mehr Gewicht, als ihr Name vermuten lässt:</p>
+
+<dl class="terms">
+<dt><code>WLRoadLife.cpp</code></dt><dd>Alles, was neben der Straße lebt: Zuschauer, Vögel, Verkehr, Tiere, Schilder, Boote — und der Tick, der sie bewegt.</dd>
+<dt><code>WLRoadStation.cpp</code></dt><dd>Die Raumstation als Sonderfall der Straße: eigener Spline, Ringe, Schwerelosigkeits-Posen.</dd>
+<dt><code>WLBikeDev.cpp</code></dt><dd>Der Entwickler- und Screenshot-Pfad von <code>AWLBike</code>: alle <code>-wl</code>-Flags, Messfahrten, Postkartenansicht. Im Dateikopf als Tech-Debt #3 vermerkt.</dd>
+<dt><code>WLDetail</code></dt><dd>Fünf Detailstufen mit automatischer Erkennung beim ersten Start.</dd>
+<dt><code>WLWorkout</code></dt><dd>Workout-Katalog, <code>.zwo</code>-Import und -Export, FTP-Test, Trainingsplan.</dd>
+<dt><code>WLBle</code>, <code>WLBleParse</code></dt><dd>Bluetooth-Geräte und das Parsen von Leistung, Trittfrequenz, Puls, Speed/Cadence sowie FTMS-Steuerpunkten.</dd>
+<dt><code>WLRide</code>, <code>WLFit</code></dt><dd>Aufzeichnung einer Fahrt: Samples, Checkpoints, FIT-Export.</dd>
+<dt><code>WLSeason</code>, <code>WLWeather</code>, <code>WLDayNight</code></dt><dd>Jahreszeit, Wetter und Tageszeit als Namensräume; sie speisen Materialparameter, Partikel und Licht.</dd>
+<dt><code>WLPose</code></dt><dd>Skelettlöser für Fahrer und Figuren: Griffregeln, Gesten, ferne Fahrer.</dd>
+</dl>
+
+<p>Routen sind keine eigene Klasse: <code>FWLRoute</code>, <code>FWLRoadEdge</code> und <code>FWLRoadNetwork</code> liegen in <code>WLRoadNetwork.h</code>, Segmente als <code>FWLSegmentDef</code> in <code>WLRoad.h</code>. <code>AWLRoad</code> baut und aktiviert sie.</p>
+
+<h2 id="strecke"><span class="num">04</span>Streckendaten</h2>
+
+<p>Eine Strecke entsteht in Stufen. Jede Stufe ist einzeln prüfbar, und jede schreibt eine Datei, die die nächste liest.</p>
+
+<h4>1. Spur → Punktliste</h4>
+<p><code>Scripts/gpx_route.py</code> liest eine GPX-Aufzeichnung, projiziert sie in lokale Meter (x nach Osten, y nach Norden, z als Höhe), vereinfacht mit Douglas-Peucker und erkennt Kehren. Für Rundkurse schneidet <code>Scripts/gpx_loop.py</code> einen Stiel ab und sucht die Pässe als lokale Maxima mit Mindestprominenz; statt zu vereinfachen wird die Punktliste dort seit 74.5 aufgeräumt: Knoten der Aufzeichnung raus, ein Punkt alle 4 m, jede Ecke so weit gerundet, wie ihre Schenkel es zulassen (Ziel 6,5 m Radius), die Höhe der Kehre in ihre Schenkel verteilt. Ergebnis ist eine JSON-Datei mit <code>points</code>, <code>length_m</code>, <code>climbing_m</code>, <code>passes</code> und <code>hairpins</code>.</p>
+
+<h4>2. Punktliste → Straße</h4>
+<p>Der Builder einer Welt in <code>Scripts/build_maps.py</code> liest diese JSON, skaliert sie auf Zentimeter und gibt sie als <code>ShapePoints</code> an <code>AWLRoad</code>. Dort entstehen Spline, Knoten und Kanten, Routen und Segmente; <code>bake_landscape()</code> schreibt die Landschaftshöhe in ein <code>ALandscape</code>-Objekt. Ein geschlossener Rundkurs setzt <code>shape_is_out_and_back=False</code>; die Spline wird dann als geschleifte Kurve gebaut, die Naht schließt sich über das letzte Segment.</p>
+
+
+<div class="note">
+<span class="label">Beispiel Sella Ronda</span>
+<p>5 903 GPX-Punkte → 12 463 Formpunkte (49,82 km, 1 613 hm, vier Pässe), seit 74.5 aufgeräumt statt vereinfacht: kein Knoten des Empfängers, ein Punkt alle 4 m, jede Kehre so weit gerundet, wie ihre Schenkel es zulassen (Ziel 6,5 m Radius), und die Höhe der Kehre wieder in ihre Schenkel gelegt, statt sie auf zehn Metern Kurve zu lassen. Die gebaute Spline misst 50,0 km und 1 613 hm (0,3 Prozent Unterschied) — die Spline rundet die Ecken, und davon lebt die Unterscheidung zwischen Spur und Straße.</p>
+</div>
+
+<h2 id="pipeline"><span class="num">05</span>Build-Pipeline</h2>
+
+<p><code>Scripts/build_all.sh</code> baut das Projekt von den Rohassets bis zu den Weltfotos. Die Reihenfolge ist bindend: Erst entstehen Modelle und Texturen, dann importiert der Editor sie, dann werden Materialien und Karten gebaut.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th class="num">#</th><th>Schritt</th><th>Braucht</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td>Rohassets holen (<code>fetch_assets.py</code>)</td><td>Netz</td></tr>
+<tr><td class="num">2</td><td>Werbeplakate, Fahrer-, Rad- und Weltraumtexturen erzeugen</td><td>CPU</td></tr>
+<tr><td class="num">3</td><td>Blender-Modelle: Autos, Fahrer, Rad, Figuren, Dschungel</td><td>Blender</td></tr>
+<tr><td class="num">4</td><td>C++-Build (<code>Build.sh</code>)</td><td>UBT, Xcode</td></tr>
+<tr><td class="num">5</td><td><code>import_assets.py</code>, <code>setup_materials.py</code>, <code>import_music.py</code>, <code>import_space_kit.py</code>, <code>setup_space.py</code></td><td>Editor headless</td></tr>
+<tr><td class="num">6</td><td><code>build_maps.py</code> — Karten gemäß <code>WL_MAPS</code></td><td>Editor headless</td></tr>
+<tr><td class="num">7</td><td>Existenzprüfung aller Karten</td><td>—</td></tr>
+<tr><td class="num">8</td><td>Fehlende Weltfotos (<code>worldshots.sh</code>), dann <code>import_worldshots.py</code></td><td><strong>GPU</strong></td></tr>
+</tbody>
+</table>
+</div>
+
+<p><code>WL_MAPS=Sella</code> baut nur diese eine Karte; ohne die Variable laufen alle zwölf. Für eine Änderung an einer Welt ist der direkte Aufruf von <code>build_maps.py</code> im Editor meist schneller als der volle <code>build_all</code>, weil die Importe dann entfallen.</p>
+
+<p>Ausgeliefert wird mit <code>Scripts/package_mac.sh</code>: <code>RunUAT BuildCookRun</code>, <code>.app</code> samt <code>NOTICES</code>, Version aus <code>Config/DefaultGame.ini</code>, Bluetooth-Text in der <code>Info.plist</code>, Codesign mit Entitlements, Startskript und Zip in <code>Dist/</code>.</p>
+
+<h2 id="welt"><span class="num">06</span>Neue Welt anlegen</h2>
+
+<p>Eine Welt ist erst fertig, wenn sie an allen Stellen eingetragen ist. Die Liste ist vollständig; fehlt ein Punkt, baut das Spiel trotzdem, aber die Welt fehlt im Menü, im Paket, im Screenshot-Lauf oder im Relay.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th class="num">#</th><th>Ort</th><th>Was dort hin gehört</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td><code>Source/Wattlands/WLWorlds.h</code></td><td>Eintrag in <code>WLWorldList()</code>: Kennung, Anzeigename, Freischaltlevel, Farbe.</td></tr>
+<tr><td class="num">2</td><td><code>Config/DefaultGame.ini</code></td><td><code>+MapsToCook</code> für die Karte.</td></tr>
+<tr><td class="num">3</td><td><code>Scripts/build_all.sh</code></td><td>Vier Listen: <code>WL_MAPS</code>-Default, Existenzprüfung, Weltfoto-Schleife, Shots-Modus.</td></tr>
+<tr><td class="num">5</td><td><code>Scripts/worldshots.sh</code></td><td><code>WL_WORLDS</code> und eine Kilometermarke in <code>KM</code>.</td></tr>
+<tr><td class="num">6</td><td><code>Scripts/check.sh</code></td><td>Karte in der Screenshotliste.</td></tr>
+<tr><td class="num">8</td><td><code>Source/Wattlands/WLRoad.cpp</code></td><td><code>ShoulderMaterial()</code>: welches Randmaterial die Welt trägt.</td></tr>
+<tr><td class="num">9</td><td><code>Scripts/build_maps.py</code></td><td>Builder-Funktion und Eintrag in <code>BUILDERS</code>.</td></tr>
+<tr><td class="num">10</td><td><code>Scripts/</code></td><td>Routen-JSON mit der Punktliste.</td></tr>
+<tr><td class="num">11</td><td><code>RawAssets/WorldShots/</code></td><td>Weltfoto, benannt nach der Karte.</td></tr>
+<tr><td class="num">12</td><td><code>Docs/</code></td><td>Konzeptdokument und Plan mit Karten.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note limit">
+<span class="label">Grenze</span>
+<p>Das Weltkarten-Raster im Menü kennt fest neun Karten (<code>WorldCardCount = 9</code>). Ab der zehnten Welt erscheint eine Welt als einfache Listenzeile unter dem Raster. Das ist bewusst so gebaut und kein Fehler der jeweiligen Welt.</p>
+</div>
+
+<h2 id="tests"><span class="num">07</span>Tests</h2>
+
+<p><code>Scripts/check.sh</code> ist das Tor vor jedem Commit: Build ohne Warnungen, alle Automation-Tests, alle Python-Selbsttests, ein Screenshot-Lauf über jede Karte mit Logprüfung auf Material- und Absturzfehler
+und die Platzierungsprüfung je Karte (schwebende Objekte, Straße gegen Gelände). Grün heißt Rückgabecode 0.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Schritt</th><th>Was geprüft wird</th><th>Log</th></tr></thead>
+<tbody>
+<tr><td>C++-Build</td><td>Build läuft, keine Warnungen und Fehler</td><td><code>Saved/Check/build.log</code></td></tr>
+<tr><td>Automation-Tests</td><td><code>Automation RunTests Wattlands</code>, rund 109 Tests</td><td><code>Saved/Check/tests.log</code></td></tr>
+<tr><td>Python-Selbsttests</td><td>14 Skripte mit <code>--selftest</code>, darunter Relay, Spur, Workouts, FIT</td><td><code>Saved/Check/python.log</code></td></tr>
+<tr><td>Screenshots</td><td>Je Karte ein Spielstart, Bild, Logsuche nach Fehlern</td><td><code>Saved/Check/game-&lt;Karte&gt;.log</code></td></tr>
+<tr><td>Platzierung</td><td><code>Scripts/check_placement.py</code>: schwebende Akteure und Instanzen, Objekte über dem Nichts, Straße gegen das Gelände</td><td><code>Saved/Check/placement.log</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Schalter: <code>SKIP_SHOTS=1</code> lässt die Screenshots und die Platzierungsprüfung aus, <code>START_KM</code> setzt die Kilometermarke, <code>SHOT_AFTER</code> die Wartezeit bis zum Bild, <code>DETAIL</code> die Detailstufe. Vor den Tests korrigiert das Skript <code>Binaries/Mac/UnrealEditor.modules</code> auf die neueste Bibliothek — sonst prüft der Editor alten Code gegen neuen Testcode.</p>
+
+<p>Die Automation-Tests liegen in <code>Source/Wattlands/Tests/</code>, gruppiert nach Baustein. Sie decken die reine Logik ab: Physik und Windschatten, BLE-Parsing, Netzwerk-Codec und Interpolation, Workout-Katalog und <code>.zwo</code>-Roundtrip, Profilgrenzen, Straßennetz und Formpunkte, HUD-Seiten und -Elemente, Posen, Verkehr, Tiere, Wetter und Jahreszeit.</p>
+
+<h2 id="server"><span class="num">08</span>Server</h2>
+
+<p>Der Relay-Server gehört nicht zum öffentlichen Projekt; das Spiel enthält nur den Client (<code>WLNet</code>).</p>
+
+<h2 id="konventionen"><span class="num">09</span>Konventionen</h2>
+
+<dl class="terms">
+<dt>Sprache im Code</dt><dd>Seit dem 23.10.2026 sind Kommentare, Bezeichner und Logmeldungen englisch. Nutzertexte bleiben deutsch; Englisch ist die Übersetzung.</dd>
+<dt>Lokalisierung</dt><dd><code>T(deutsch)</code> beziehungsweise <code>T(deutsch, englisch)</code> in <code>WLSettings</code>. Die Sprache steht als <code>Language</code> im Profil: 0 ist Deutsch, 1 Englisch.</dd>
+<dt>Commits</dt><dd>Deutsch, imperativ, Muster <code>Bereich: was</code>. Board-Züge sind eigene Commits. Ein Schritt wird erst committet, wenn der Check grün ist und ein unabhängiger Reviewer den Diff gelesen hat.</dd>
+<dt>Lizenzen</dt><dd>Assets und Hauttöne CC0 (Poly Haven, ambientCG, Quaternius, Blender Studio, Physically Based); <code>fitparse</code> unter MIT. Vollständig in <code>CREDITS.md</code>.</dd>
+<dt>Code-Stil</dt><dd>Tabs, Unreal-Präfixe (<code>A</code>, <code>U</code>, <code>F</code>, <code>E</code>), Projektpräfix <code>WL</code>. Kommentare erklären das Warum, nicht das Was. Bewusste Abkürzungen tragen einen <code>ponytail:</code>-Kommentar mit Grenze und Ausbaupfad.</dd>
+</dl>
+
+<h2 id="flags"><span class="num">10</span>Entwickler-Flags</h2>
+
+<p>Alle Flaggen werden auf der Kommandozeile des Spiels übergeben. Die <code>-wl</code>-Flags wertet das Spiel selbst aus, die übrigen sind Engine-Flags.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Flag</th><th>Wirkung</th></tr></thead>
+<tbody>
+<tr><td><code>-wlshot=&lt;s&gt;</code></td><td>Screenshot nach s Sekunden, danach beendet sich das Spiel. Messfahrt ohne Bestzeiten.</td></tr>
+<tr><td><code>-wlstartkm=&lt;km&gt;</code></td><td>Start auf dieser Kilometermarke der Standardroute.</td></tr>
+<tr><td><code>-wlwatts=&lt;W&gt;</code></td><td>Feste Leistung statt Trainer.</td></tr>
+<tr><td><code>-wldetail=&lt;0–4&gt;</code></td><td>Detailstufe erzwingen.</td></tr>
+<tr><td><code>-wlnoble</code></td><td>Kein Bluetooth, kein Trainer — für Läufe ohne Hardware.</td></tr>
+<tr><td><code>-wlpostcard</code></td><td>Szenerie ohne Fahrer und ohne HUD; so entstehen die Weltfotos.</td></tr>
+<tr><td><code>-wlhudmask=&lt;bits&gt;</code></td><td>HUD-Elemente für einen Lauf erzwingen, ohne das gespeicherte Profil zu ändern.</td></tr>
+<tr><td><code>-wlmainmenu</code></td><td>Startet im Hauptmenü.</td></tr>
+<tr><td><code>-wlmenusteps=a,b,c</code></td><td>Öffnet Menüseiten nacheinander; für Demovideos.</td></tr>
+<tr><td><code>-wlfakedevices</code></td><td>Demo-Geräte ohne Bluetooth.</td></tr>
+<tr><td><code>-wlview=&lt;n&gt;</code></td><td>Kameraansicht sofort setzen.</td></tr>
+<tr><td><code>-wlexportroute=&lt;dir&gt;</code></td><td>Schreibt die Routing-Tabelle der Karte als JSON.</td></tr>
+<tr><td><code>-RenderOffScreen</code></td><td>Rendert ohne Fenster; für Screenshots auf einem gesperrten Rechner.</td></tr>
+<tr><td><code>-nullrhi</code></td><td>Ohne Grafik — für Importe, Kartenbau und Tests.</td></tr>
+<tr><td><code>-DisablePython</code></td><td>Python-Plug-in aus; für Spielstarts, die kein Skript brauchen.</td></tr>
+<tr><td><code>-abslog=&lt;Pfad&gt;</code></td><td>Absolutes Logziel; nötig, wenn mehrere Prozesse parallel laufen.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="schuld"><span class="num">11</span>Offene Schuldposten</h2>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Posten</th><th>Stand</th></tr></thead>
+<tbody>
+<tr><td>Bodenmaterial erreicht den Shader nicht</td><td>Die Parameter der Boden-Instanzen und die Schneegrenze wirken nicht, der Boden bleibt sandfarben. Nächster Schritt: Standardwert von <code>ATint</code> im Elternmaterial prüfen.</td></tr>
+<tr><td>Windows-Build</td><td>Fehlt; braucht DirectX 12 und Bluetooth über WinRT sowie einen Windows-Rechner.</td></tr>
+<tr><td>Weltkarten im Menü</td><td>Neun Karten im Raster, alle weiteren als Listenzeile.</td></tr>
+<tr><td><code>build_all.sh</code> bricht ab</td><td><code>KeyError: 'ponytail'</code> in <code>make_people_models.py</code> vor dem Kartenbau; die Welt lässt sich in dieser Zeit nur direkt über <code>build_maps.py</code> bauen.</td></tr>
+<tr><td>Textstände</td><td>Demovideo und zwei Konzeptdokumente zählen noch neun beziehungsweise zehn Welten; es sind elf.</td></tr>
+<tr><td>Entwicklerpfad</td><td><code>WLBikeDev.cpp</code> ist als Tech-Debt #3 vermerkt.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="fehler"><span class="num">12</span>Fehlersuche</h2>
+
+<dl class="terms">
+<dt>Kein Screenshot entstanden</dt><dd>Der Lauf ist vor <code>-wlshot</code> beendet oder das Bild liegt in einem anderen Verzeichnis. Prüfe den Log auf <code>Tracing Screenshot</code> und ob der Prozess mit <code>-abslog</code> gestartet wurde.</dd>
+<dt>Tests laufen gegen alten Code</dt><dd><code>Binaries/Mac/UnrealEditor.modules</code> zeigt auf eine ältere Bibliothek. <code>check.sh</code> korrigiert das vor jedem Lauf; bei Handaufrufen selbst prüfen.</dd>
+<dt>Erster Start nach neuen Materialien ist langsam</dt><dd>Shader werden kompiliert. Deshalb stehen die Zeitlimits in <code>check.sh</code> bei 25 Minuten je Karte.</dd>
+<dt>Karte fehlt nach dem Bau</dt><dd><code>build_maps.py</code> bricht bei unbekannten Namen in <code>WL_MAPS</code> ab. Der Name muss in <code>BUILDERS</code> stehen.</dd>
+<dt>Welt fehlt im Menü</dt><dd>Kein Eintrag in <code>WLWorldList()</code> oder die Karte heißt anders als die Kennung.</dd>
+<dt>Welt fehlt im Paket</dt><dd><code>+MapsToCook</code> in <code>Config/DefaultGame.ini</code> fehlt.</dd>
+</dl>
+
+</main>
+</div>
+
+<footer class="bookfoot">
+  <span>Wattlands 1.1 · Entwicklerhandbuch</span>
+  <span>Stand 8. November 2026</span>
+</footer>
+</div>
+
+<!-- ============================ ENGLISH ============================ -->
+<div data-lang="en" hidden>
+<div class="frame">
+
+<nav class="toc" aria-label="Contents">
+  <p class="toc-title">Contents</p>
+  <ol>
+    <li><a href="#en-overview">Overview</a></li>
+    <li><a href="#en-layout">Project layout</a></li>
+    <li><a href="#en-classes">Class map</a>
+      <ol>
+        <li><a href="#en-classes-core">Core classes</a></li>
+        <li><a href="#en-classes-parts">Building blocks</a></li>
+      </ol>
+    </li>
+    <li><a href="#en-route">Route data</a></li>
+    <li><a href="#en-pipeline">Build pipeline</a></li>
+    <li><a href="#en-world">Adding a world</a></li>
+    <li><a href="#en-tests">Tests</a></li>
+    <li><a href="#en-server">Server</a></li>
+    <li><a href="#en-conventions">Conventions</a></li>
+    <li><a href="#en-flags">Developer flags</a></li>
+    <li><a href="#en-debt">Open debt</a></li>
+    <li><a href="#en-trouble">Troubleshooting</a></li>
+  </ol>
+</nav>
+
+<main id="en-content">
+
+<h1>Wattlands — Developer Handbook</h1>
+<p class="subtitle">How the game is built, how content is made, and how a commit is checked. As of 8 November 2026, project version 1.1.</p>
+
+<h2 id="en-overview"><span class="num">01</span>Overview</h2>
+
+<p class="lead">Wattlands is an indoor cycling game on Unreal Engine 5.8. A single C++ runtime module carries the whole game; there are no Blueprints in the game path, and the interface itself is pure C++ UMG. Content — models, materials, maps — is produced by Python scripts driving the editor headless. Multiplayer runs over a Python relay of our own.</p>
+
+<div class="tablewrap">
+<table>
+<caption>Technical facts</caption>
+<thead><tr><th>Item</th><th>Value</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td>Engine</td><td>Unreal Engine 5.8</td><td><code>Wattlands.uproject</code></td></tr>
+<tr><td>Runtime module</td><td><code>Wattlands</code>, loading phase <code>Default</code></td><td><code>Wattlands.uproject</code></td></tr>
+<tr><td>Targets</td><td><code>Wattlands</code> (game), <code>WattlandsEditor</code> (editor)</td><td><code>Source/*.Target.cs</code></td></tr>
+<tr><td>Game mode</td><td><code>AWLGameMode</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
+<tr><td>Start and editor map</td><td><code>/Game/Maps/Menu</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
+<tr><td>Rendering</td><td><code>SF_METAL_SM6</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
+<tr><td>Version</td><td>1.1</td><td><code>Config/DefaultGame.ini</code></td></tr>
+<tr><td>Platforms</td><td>macOS packaging only; Windows open</td><td><code>Scripts/package_mac.sh</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Editor plugins are restricted to the editor (<code>TargetAllowList: ["Editor"]</code>): <code>PythonScriptPlugin</code>, <code>EditorScriptingUtilities</code>, <code>ModelContextProtocol</code> and its toolset plugins. They are not part of the shipped game. The macOS entitlements allow network access in both directions and <code>device.bluetooth</code>; without either right the game finds neither the trainer nor the server.</p>
+
+<h2 id="en-layout"><span class="num">02</span>Project layout</h2>
+
+<p>The entry path is short: the engine loads <code>/Game/Maps/Menu</code>, the game mode spawns the HUD, the rider and — per map — the road. From then on <code>AWLHud::Tick</code> (menu state, input) and <code>AWLBike::Tick</code> (physics, camera, power) run with the engine.</p>
+
+<pre><code>Menu (map)
+ └─ AWLGameMode::StartPlay        WLGameMode.cpp:180
+     ├─ AWLHud::BeginPlay         WLHud.cpp:221      menus, HUD, devices, online
+     ├─ AWLBike (Pawn)            WLBike.cpp:568     physics, camera, power
+     └─ AWLRoad (Actor)           WLRoad.cpp:62      spline, network, landscape
+</code></pre>
+
+<p>Module dependencies (<code>Source/Wattlands/Wattlands.Build.cs</code>): public Core, Engine, UMG, Slate, Landscape, HTTP, HTTPServer, Sockets, Networking, Json; private XmlParser, RenderCore, RHI, AudioMixer. On top of that come runtime data (<code>Workouts/*.zwo</code> as Non-UFS) and the macOS frameworks CoreBluetooth and Security.</p>
+
+<p>There is no GameInstance class of our own. The network state lives on <code>UWLNet</code> as a <code>UGameInstanceSubsystem</code> with <code>FTickableGameObject</code>, so it survives map changes.</p>
+
+<h2 id="en-classes"><span class="num">03</span>Class map</h2>
+
+<h3 id="en-classes-core">Core classes</h3>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Class</th><th>Responsibility</th><th>Main loop</th></tr></thead>
+<tbody>
+<tr><td><code>AWLGameMode</code></td><td>Spawns HUD, rider and road; starts races and group rides; writes the routing export.</td><td><code>Tick</code> → <code>SyncNet</code></td></tr>
+<tr><td><code>AWLHud</code></td><td>Menu and HUD state machine: pages, rows, actions, device, workout and online flows.</td><td><code>Tick</code>, <code>TickMenu</code></td></tr>
+<tr><td><code>UWLHudWidget</code></td><td>The interface itself: layout, painting, input. Pure C++ UMG, no widget Blueprints.</td><td><code>NativeTick</code>, <code>TickMenuPanel</code></td></tr>
+<tr><td><code>AWLBike</code></td><td>Player pawn: physics, camera, power, bots and remote riders, segments, races.</td><td><code>Tick</code> with sub-ticks for keys, power, camera, segments</td></tr>
+<tr><td><code>AWLRoad</code></td><td>Procedural road per world: shape points, spline, nodes and edges, routes, landscape bake, decoration.</td><td>no tick; built in <code>Build</code></td></tr>
+<tr><td><code>UWLNet</code></td><td>Multiplayer client: UDP, snapshot interpolation, chat, races, account.</td><td><code>Tick</code>: hello at 1 Hz, state at 10 Hz</td></tr>
+<tr><td><code>UWLRecords</code></td><td>Best times per segment and route, power bests; stored in a <code>USaveGame</code>.</td><td>—</td></tr>
+<tr><td><code>UWLProfile</code></td><td>Persistent profile (<code>config=GameUserSettings</code>): body, FTP, units, language, HUD, gear, level and badges.</td><td>—</td></tr>
+<tr><td><code>WLPhysics</code></td><td>Stateless simulation functions: draft, pace, cornering limit, avoidance, grip.</td><td>called from <code>AWLBike::Tick</code></td></tr>
+<tr><td><code>WLWorlds</code></td><td>World list with display name and unlock level; map-to-world lookup.</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="en-classes-parts">Building blocks</h3>
+
+<p>Around the core classes sits a set of clearly bounded namespaces and helpers. A few of them carry more weight than their file names suggest:</p>
+
+<dl class="terms">
+<dt><code>WLRoadLife.cpp</code></dt><dd>Everything alive beside the road: spectators, birds, traffic, animals, signs, boats — and the tick that moves them.</dd>
+<dt><code>WLRoadStation.cpp</code></dt><dd>The space station as a special case of the road: its own spline, rings, weightless poses.</dd>
+<dt><code>WLBikeDev.cpp</code></dt><dd>The developer and screenshot path of <code>AWLBike</code>: every <code>-wl</code> flag, measurement rides, the postcard view. Noted as tech debt #3 in the file header.</dd>
+<dt><code>WLDetail</code></dt><dd>Five detail levels, auto-detected on first start.</dd>
+<dt><code>WLWorkout</code></dt><dd>Workout catalog, <code>.zwo</code> import and export, FTP test, training plan.</dd>
+<dt><code>WLBle</code>, <code>WLBleParse</code></dt><dd>Bluetooth devices and the parsing of power, cadence, heart rate, speed/cadence and FTMS control points.</dd>
+<dt><code>WLRide</code>, <code>WLFit</code></dt><dd>Recording a ride: samples, checkpoints, FIT export.</dd>
+<dt><code>WLSeason</code>, <code>WLWeather</code>, <code>WLDayNight</code></dt><dd>Season, weather and time of day as namespaces; they feed material parameters, particles and light.</dd>
+<dt><code>WLPose</code></dt><dd>Skeleton solver for riders and figures: grip rules, gestures, remote riders.</dd>
+</dl>
+
+<p>Routes are not a class of their own: <code>FWLRoute</code>, <code>FWLRoadEdge</code> and <code>FWLRoadNetwork</code> live in <code>WLRoadNetwork.h</code>, segments as <code>FWLSegmentDef</code> in <code>WLRoad.h</code>. <code>AWLRoad</code> builds and activates them.</p>
+
+<h2 id="en-route"><span class="num">04</span>Route data</h2>
+
+<p>A route is made in stages. Each one can be checked on its own, and each writes a file the next one reads.</p>
+
+<h4>1. Track → point list</h4>
+<p><code>Scripts/gpx_route.py</code> reads a GPX recording, projects it into local metres (x east, y north, z elevation), simplifies with Douglas–Peucker and finds hairpins. For closed courses <code>Scripts/gpx_loop.py</code> cuts off a stem and finds the passes as local maxima with a minimum prominence; instead of simplifying, it cleans the point list since 74.5: the recording's knots out, one point every 4 m, every corner rounded as far as its legs allow (6.5 m radius is the aim), the hairpin's height spread into its legs. The result is a JSON file with <code>points</code>, <code>length_m</code>, <code>climbing_m</code>, <code>passes</code> and <code>hairpins</code>.</p>
+
+<h4>2. Point list → road</h4>
+<p>A world builder in <code>Scripts/build_maps.py</code> reads that JSON, scales it to centimetres and hands it to <code>AWLRoad</code> as <code>ShapePoints</code>. There the spline, nodes and edges, routes and segments come into being; <code>bake_landscape()</code> writes the terrain height into an <code>ALandscape</code> actor. A closed circuit sets <code>shape_is_out_and_back=False</code>; the spline is then built as a loop and the seam closes over the last segment.</p>
+
+
+<div class="note">
+<span class="label">Example: Sella Ronda</span>
+<p>5,903 GPX points → 12,463 shape points (49.82 km, 1,613 m of climbing, four passes), cleaned rather than simplified since 74.5: none of the receiver's knots, one point every 4 m, every hairpin rounded as far as its legs allow (6.5 m radius is the aim), and the hairpin's height put back into its legs instead of being left on ten metres of turn. The built spline measures 50.0 km and 1,613 m (0.3 percent from the point list) — the spline rounds the corners, and that is what keeps the track and the road apart.</p>
+</div>
+
+<h2 id="en-pipeline"><span class="num">05</span>Build pipeline</h2>
+
+<p><code>Scripts/build_all.sh</code> builds the project from raw assets to world photos. The order is binding: first models and textures are produced, then the editor imports them, then materials and maps are built.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th class="num">#</th><th>Step</th><th>Needs</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td>Fetch raw assets (<code>fetch_assets.py</code>)</td><td>network</td></tr>
+<tr><td class="num">2</td><td>Generate ad boards, rider, bike and space textures</td><td>CPU</td></tr>
+<tr><td class="num">3</td><td>Blender models: cars, rider, bike, figures, jungle</td><td>Blender</td></tr>
+<tr><td class="num">4</td><td>C++ build (<code>Build.sh</code>)</td><td>UBT, Xcode</td></tr>
+<tr><td class="num">5</td><td><code>import_assets.py</code>, <code>setup_materials.py</code>, <code>import_music.py</code>, <code>import_space_kit.py</code>, <code>setup_space.py</code></td><td>headless editor</td></tr>
+<tr><td class="num">6</td><td><code>build_maps.py</code> — maps per <code>WL_MAPS</code></td><td>headless editor</td></tr>
+<tr><td class="num">7</td><td>Existence check for every map</td><td>—</td></tr>
+<tr><td class="num">8</td><td>Missing world photos (<code>worldshots.sh</code>), then <code>import_worldshots.py</code></td><td><strong>GPU</strong></td></tr>
+</tbody>
+</table>
+</div>
+
+<p><code>WL_MAPS=Sella</code> builds that one map; without the variable all twelve run. For a change to a single world, calling <code>build_maps.py</code> in the editor directly is usually faster than a full <code>build_all</code>, because the imports drop out.</p>
+
+<p>Shipping uses <code>Scripts/package_mac.sh</code>: <code>RunUAT BuildCookRun</code>, a <code>.app</code> with <code>NOTICES</code>, the version from <code>Config/DefaultGame.ini</code>, the Bluetooth text in <code>Info.plist</code>, code signing with entitlements, a launcher script and a zip in <code>Dist/</code>.</p>
+
+<h2 id="en-world"><span class="num">06</span>Adding a world</h2>
+
+<p>A world is only finished once it is registered everywhere. This list is complete; miss one point and the game still builds, but the world is missing from the menu, the package, the screenshot run or the relay.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th class="num">#</th><th>Place</th><th>What goes there</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td><code>Source/Wattlands/WLWorlds.h</code></td><td>Entry in <code>WLWorldList()</code>: id, display name, unlock level, colour.</td></tr>
+<tr><td class="num">2</td><td><code>Config/DefaultGame.ini</code></td><td><code>+MapsToCook</code> for the map.</td></tr>
+<tr><td class="num">3</td><td><code>Scripts/build_all.sh</code></td><td>Four lists: <code>WL_MAPS</code> default, existence check, world photo loop, shots mode.</td></tr>
+<tr><td class="num">5</td><td><code>Scripts/worldshots.sh</code></td><td><code>WL_WORLDS</code> and a kilometre mark in <code>KM</code>.</td></tr>
+<tr><td class="num">6</td><td><code>Scripts/check.sh</code></td><td>The map in the screenshot list.</td></tr>
+<tr><td class="num">8</td><td><code>Source/Wattlands/WLRoad.cpp</code></td><td><code>ShoulderMaterial()</code>: which shoulder material the world carries.</td></tr>
+<tr><td class="num">9</td><td><code>Scripts/build_maps.py</code></td><td>Builder function and an entry in <code>BUILDERS</code>.</td></tr>
+<tr><td class="num">10</td><td><code>Scripts/</code></td><td>Route JSON with the point list.</td></tr>
+<tr><td class="num">11</td><td><code>RawAssets/WorldShots/</code></td><td>World photo, named after the map.</td></tr>
+<tr><td class="num">12</td><td><code>Docs/</code></td><td>Concept document and plan with cards.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note limit">
+<span class="label">Limit</span>
+<p>The world card grid in the menu knows nine cards (<code>WorldCardCount = 9</code>). From the tenth world on, a world appears as a plain list row below the grid. That is deliberate and not a defect of the world in question.</p>
+</div>
+
+<h2 id="en-tests"><span class="num">07</span>Tests</h2>
+
+<p><code>Scripts/check.sh</code> is the gate before every commit: a build without warnings, all automation tests, all Python selftests, one screenshot run per map with a log scan for material and crash
+errors and the placement check per map (floating objects, the road against the terrain). Green means exit code 0.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Step</th><th>What is checked</th><th>Log</th></tr></thead>
+<tbody>
+<tr><td>C++ build</td><td>Build runs, no warnings or errors</td><td><code>Saved/Check/build.log</code></td></tr>
+<tr><td>Automation tests</td><td><code>Automation RunTests Wattlands</code>, around 109 tests</td><td><code>Saved/Check/tests.log</code></td></tr>
+<tr><td>Python selftests</td><td>14 scripts with <code>--selftest</code>, among them relay, track, workouts, FIT</td><td><code>Saved/Check/python.log</code></td></tr>
+<tr><td>Screenshots</td><td>One game start per map, an image, a log scan for errors</td><td><code>Saved/Check/game-&lt;map&gt;.log</code></td></tr>
+<tr><td>Placement</td><td><code>Scripts/check_placement.py</code>: floating actors and instances, objects over the void, the road against the terrain</td><td><code>Saved/Check/placement.log</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Switches: <code>SKIP_SHOTS=1</code> skips the screenshots and the placement check, <code>START_KM</code> sets the kilometre mark, <code>SHOT_AFTER</code> the wait before the image, <code>DETAIL</code> the detail level. Before the tests the script points <code>Binaries/Mac/UnrealEditor.modules</code> at the newest library — otherwise the editor checks old code against new test code.</p>
+
+<p>The automation tests live in <code>Source/Wattlands/Tests/</code>, grouped by subsystem. They cover pure logic: physics and draft, BLE parsing, network codec and interpolation, workout catalog and <code>.zwo</code> round trip, profile limits, road network and shape points, HUD pages and elements, poses, traffic, animals, weather and season.</p>
+
+<h2 id="en-server"><span class="num">08</span>Server</h2>
+
+<p>The relay server is not part of the public project; the game holds only the client (<code>WLNet</code>).</p>
+
+<h2 id="en-conventions"><span class="num">09</span>Conventions</h2>
+
+<dl class="terms">
+<dt>Language in code</dt><dd>Since 23 October 2026 comments, identifiers and log messages are English. User-facing text stays German; English is the translation.</dd>
+<dt>Localisation</dt><dd><code>T(german)</code> or <code>T(german, english)</code> in <code>WLSettings</code>. The language lives in the profile as <code>Language</code>: 0 is German, 1 English.</dd>
+<dt>Commits</dt><dd>German, imperative, pattern <code>area: what</code>. Board moves are their own commits. A step is committed only once the check is green and an independent reviewer has read the diff.</dd>
+<dt>Licences</dt><dd>Assets and skin tones are CC0 (Poly Haven, ambientCG, Quaternius, Blender Studio, Physically Based); <code>fitparse</code> is MIT. All of it in <code>CREDITS.md</code>.</dd>
+<dt>Code style</dt><dd>Tabs, Unreal prefixes (<code>A</code>, <code>U</code>, <code>F</code>, <code>E</code>), project prefix <code>WL</code>. Comments explain the why, not the what. Deliberate shortcuts carry a <code>ponytail:</code> comment naming the limit and the upgrade path.</dd>
+</dl>
+
+<h2 id="en-flags"><span class="num">10</span>Developer flags</h2>
+
+<p>All flags go on the game's command line. The <code>-wl</code> flags are parsed by the game itself; the rest are engine flags.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Flag</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>-wlshot=&lt;s&gt;</code></td><td>Screenshot after s seconds, then the game quits. A measurement ride without best times.</td></tr>
+<tr><td><code>-wlstartkm=&lt;km&gt;</code></td><td>Start at that kilometre mark of the default route.</td></tr>
+<tr><td><code>-wlwatts=&lt;W&gt;</code></td><td>Fixed power instead of a trainer.</td></tr>
+<tr><td><code>-wldetail=&lt;0–4&gt;</code></td><td>Force a detail level.</td></tr>
+<tr><td><code>-wlnoble</code></td><td>No Bluetooth, no trainer — for runs without hardware.</td></tr>
+<tr><td><code>-wlpostcard</code></td><td>Scenery without rider and HUD; this is how the world photos are made.</td></tr>
+<tr><td><code>-wlhudmask=&lt;bits&gt;</code></td><td>Force HUD elements for one run without touching the stored profile.</td></tr>
+<tr><td><code>-wlmainmenu</code></td><td>Start in the main menu.</td></tr>
+<tr><td><code>-wlmenusteps=a,b,c</code></td><td>Open menu pages one after another; for demo videos.</td></tr>
+<tr><td><code>-wlfakedevices</code></td><td>Demo devices without Bluetooth.</td></tr>
+<tr><td><code>-wlview=&lt;n&gt;</code></td><td>Set the camera view immediately.</td></tr>
+<tr><td><code>-wlexportroute=&lt;dir&gt;</code></td><td>Write the map's routing table as JSON.</td></tr>
+<tr><td><code>-RenderOffScreen</code></td><td>Render without a window; for screenshots on a locked machine.</td></tr>
+<tr><td><code>-nullrhi</code></td><td>No graphics — for imports, map builds and tests.</td></tr>
+<tr><td><code>-DisablePython</code></td><td>Python plugin off; for game runs that need no script.</td></tr>
+<tr><td><code>-abslog=&lt;path&gt;</code></td><td>Absolute log target; needed when several processes run in parallel.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="en-debt"><span class="num">11</span>Open debt</h2>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Item</th><th>State</th></tr></thead>
+<tbody>
+<tr><td>Ground material never reaches the shader</td><td>The parameters of the ground instances and the snow line have no effect; the ground stays sand-coloured. Next step: check the default of <code>ATint</code> in the parent material.</td></tr>
+<tr><td>Windows build</td><td>Missing; needs DirectX 12, Bluetooth over WinRT and a Windows machine.</td></tr>
+<tr><td>World cards in the menu</td><td>Nine cards in the grid, every further world as a list row.</td></tr>
+<tr><td><code>build_all.sh</code> aborts</td><td><code>KeyError: 'ponytail'</code> in <code>make_people_models.py</code> before the map build; until then a world can only be built through <code>build_maps.py</code> directly.</td></tr>
+<tr><td>Text counts</td><td>The demo video and two concept documents still count nine and ten worlds; there are eleven.</td></tr>
+<tr><td>Developer path</td><td><code>WLBikeDev.cpp</code> is recorded as tech debt #3.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="en-trouble"><span class="num">12</span>Troubleshooting</h2>
+
+<dl class="terms">
+<dt>No screenshot produced</dt><dd>The run ended before <code>-wlshot</code>, or the image landed elsewhere. Check the log for <code>Tracing Screenshot</code> and whether the process was started with <code>-abslog</code>.</dd>
+<dt>Tests run against old code</dt><dd><code>Binaries/Mac/UnrealEditor.modules</code> points at an older library. <code>check.sh</code> fixes this before every run; check it yourself when calling by hand.</dd>
+<dt>The first start after new materials is slow</dt><dd>Shaders are compiling. That is why the time limits in <code>check.sh</code> sit at 25 minutes per map.</dd>
+<dt>A map is missing after the build</dt><dd><code>build_maps.py</code> aborts on unknown names in <code>WL_MAPS</code>. The name must be in <code>BUILDERS</code>.</dd>
+<dt>A world is missing from the menu</dt><dd>No entry in <code>WLWorldList()</code>, or the map is named differently from the id.</dd>
+<dt>A world is missing from the package</dt><dd><code>+MapsToCook</code> in <code>Config/DefaultGame.ini</code> is missing.</dd>
+</dl>
+
+</main>
+</div>
+
+<footer class="bookfoot">
+  <span>Wattlands 1.1 · Developer Handbook</span>
+  <span>As of 8 November 2026</span>
+</footer>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var buttons = Array.prototype.slice.call(document.querySelectorAll(".langswitch button"));
+  var titles = { de: "Wattlands Entwicklerhandbuch", en: "Wattlands Developer Handbook" };
+  function setLang(lang) {
+    root.lang = lang;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-lang]:not(button)"), function (el) {
+      if (el.getAttribute("data-lang") === lang) { el.removeAttribute("hidden"); }
+      else { el.setAttribute("hidden", ""); }
+    });
+    buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === lang)); });
+    document.title = titles[lang] || titles.de;
+    try { localStorage.setItem("wl-handbuch-lang", lang); } catch (e) {}
+  }
+  buttons.forEach(function (b) {
+    b.addEventListener("click", function () { setLang(b.getAttribute("data-lang")); });
+  });
+  var saved = null;
+  try { saved = localStorage.getItem("wl-handbuch-lang"); } catch (e) {}
+  if (saved !== "de" && saved !== "en") {
+    saved = (navigator.language || "de").slice(0, 2) === "en" ? "en" : "de";
+  }
+  setLang(saved);
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("nav.toc a"));
+  var byId = {};
+  links.forEach(function (a) { byId[a.getAttribute("href").slice(1)] = a; });
+  if ("IntersectionObserver" in window) {
+    var seen = null;
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) { return; }
+        if (seen) { seen.classList.remove("active"); }
+        seen = byId[e.target.id] || null;
+        if (seen) { seen.classList.add("active"); }
+      });
+    }, { rootMargin: "-15% 0px -75% 0px" });
+    Array.prototype.forEach.call(document.querySelectorAll("main h2[id]"), function (h) { obs.observe(h); });
+  }
+})();
+</script>
+
+</body>
+</html>

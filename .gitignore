@@ -1,0 +1,31 @@
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+.vscode/
+*.xcworkspace/
+*.sln
+*.suo
+*.user
+Build/*.log
+.DS_Store
+Scripts/.venv/
+# Downloads von Scripts/fetch_assets.py
+RawAssets/
+.claude/
+# Generiert von Scripts/build_all.sh (Import, Materialien, Maps), ~700 MB
+Content/
+
+# Python-Bytescode (fitparse im Prüflauf)
+__pycache__/
+
+# Mac-Paket aus Scripts/package_mac.sh
+Dist/
+# Streckendaten für den Relay, aus den Maps erzeugt (Scripts/export_route_data.py)
+Server/data/
+# Erzeugt UnrealBuildTool beim ersten Build (Entitlements, Info-Vorlage, Open-Order-Logs)
+Build/Mac/
+# Basis-Release-Daten für Welt-Cooks (Scripts/package_mac.sh -createreleaseversion); neu erzeugbar, zu sichern
+# sind nur Releases/<ver>/Mac/AssetRegistry.bin und Metadata/ (Docs/konzept-welt-download.md, 6a)
+Releases/*/Mac/Wattlands-Mac.*

@@ -1,0 +1,5 @@
+; 69.1: what a download world brings with it. A plugin config is merged only while the plugin is enabled; the base
+; release does not enable it, and Scripts/package_world.sh turns it on for the world cook and off again afterwards.
+[/Script/UnrealEd.ProjectPackagingSettings]
++MapsToCook=(FilePath="/__ID__/Maps/__ID__")
++DirectoriesToAlwaysCook=(Path="/__ID__")

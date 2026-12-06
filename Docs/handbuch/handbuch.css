@@ -1,0 +1,448 @@
+/* Wattlands manuals — one stylesheet for both books.
+   Layout: sticky table of contents on the left, one measured text column on the right.
+   Colour: cool paper, graphite ink, one deep petrol accent; no second accent. */
+
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Serif:wght@500;600&display=swap");
+
+:root {
+  --paper: #fbfbf9;
+  --ink: #17191a;
+  --muted: #5c6467;
+  --rule: #d8dbd5;
+  --rule-strong: #b9beb7;
+  --accent: #0b5d57;
+  --accent-ink: #084a45;
+  --accent-soft: #e5efec;
+  --code-bg: #f1f2ee;
+  --mark: #f6efd9;
+  --nav-w: 16rem;
+  --measure: 44rem;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #111413;
+    --ink: #e6e9e5;
+    --muted: #9aa3a0;
+    --rule: #2a302d;
+    --rule-strong: #3d4642;
+    --accent: #55b8ab;
+    --accent-ink: #7fd0c5;
+    --accent-soft: #16302c;
+    --code-bg: #181c1a;
+    --mark: #3a331d;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --paper: #111413;
+  --ink: #e6e9e5;
+  --muted: #9aa3a0;
+  --rule: #2a302d;
+  --rule-strong: #3d4642;
+  --accent: #55b8ab;
+  --accent-ink: #7fd0c5;
+  --accent-soft: #16302c;
+  --code-bg: #181c1a;
+  --mark: #3a331d;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16.5px;
+  line-height: 1.65;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- top bar ---------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: calc(var(--nav-w) + var(--measure) + 6rem);
+  margin: 0 auto;
+  padding-block: 0.85rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-family: "IBM Plex Serif", Georgia, serif;
+  font-weight: 600;
+  font-size: 1.05rem;
+  letter-spacing: 0.01em;
+}
+
+.brand .book {
+  color: var(--muted);
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 0.82rem;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.topbar .spacer { flex: 1; }
+
+.langswitch {
+  display: inline-flex;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.langswitch button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+
+.langswitch button + button { border-left: 1px solid var(--rule-strong); }
+.langswitch button[aria-pressed="true"] { background: var(--accent); color: var(--paper); }
+.langswitch button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---------- frame ---------- */
+
+.frame {
+  display: grid;
+  grid-template-columns: var(--nav-w) minmax(0, var(--measure));
+  gap: 4rem;
+  max-width: calc(var(--nav-w) + var(--measure) + 6rem);
+  margin: 0 auto;
+  padding-block: 2.5rem 6rem;
+}
+
+nav.toc {
+  position: sticky;
+  top: 4.2rem;
+  align-self: start;
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  padding-right: 0.5rem;
+}
+
+nav.toc .toc-title {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+nav.toc ol { list-style: none; margin: 0; padding: 0; }
+nav.toc li { margin: 0.1rem 0; }
+nav.toc li li { margin-left: 1rem; font-size: 0.8rem; }
+nav.toc a {
+  display: block;
+  padding: 0.18rem 0.5rem 0.18rem 0.6rem;
+  border-left: 2px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+}
+nav.toc a:hover { color: var(--accent); }
+nav.toc a.active { border-left-color: var(--accent); color: var(--ink); }
+nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main { min-width: 0; }
+
+/* ---------- text ---------- */
+
+h1, h2, h3, h4 {
+  font-family: "IBM Plex Serif", Georgia, serif;
+  font-weight: 600;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+h1 {
+  font-size: 2.35rem;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin: 0 0 0.75rem;
+}
+
+.subtitle {
+  margin: 0 0 2rem;
+  font-size: 1.12rem;
+  color: var(--muted);
+  max-width: 36rem;
+}
+
+h2 {
+  font-size: 1.55rem;
+  line-height: 1.25;
+  margin: 3.5rem 0 1rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+h2 .num {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--accent);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+h3 {
+  font-size: 1.18rem;
+  margin: 2.25rem 0 0.6rem;
+}
+
+h4 {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 1.75rem 0 0.4rem;
+}
+
+p, ul, ol { margin: 0 0 1.05rem; }
+ul, ol { padding-left: 1.35rem; }
+li { margin: 0.25rem 0; }
+li > ul, li > ol { margin: 0.25rem 0 0.4rem; }
+
+a { color: var(--accent-ink); text-underline-offset: 0.18em; }
+a:hover { color: var(--accent); }
+
+strong { font-weight: 600; }
+
+.lead {
+  font-size: 1.06rem;
+  color: var(--muted);
+}
+
+figure {
+  margin: 1.75rem 0 2rem;
+}
+
+figure img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+}
+
+figcaption {
+  margin-top: 0.55rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: var(--code-bg);
+  color: var(--ink);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.82em;
+  text-align: center;
+}
+
+code {
+  padding: 0.1em 0.32em;
+  border-radius: 2px;
+  background: var(--code-bg);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.86em;
+}
+
+pre {
+  margin: 1.2rem 0 1.6rem;
+  padding: 0.9rem 1.1rem;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: var(--code-bg);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+pre code { padding: 0; background: none; font-size: 1em; }
+
+/* ---------- tables ---------- */
+
+.tablewrap { overflow-x: auto; margin: 1.2rem 0 1.8rem; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+caption {
+  caption-side: bottom;
+  padding-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: left;
+}
+
+th {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule-strong);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+
+td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+td:last-child, th:last-child { padding-right: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.num { white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 1px solid var(--rule-strong); }
+
+/* anchor jumps land below the sticky top bar */
+h2[id], h3[id], h4[id] { scroll-margin-top: 5.5rem; }
+
+/* ---------- callouts ---------- */
+
+.note {
+  margin: 1.5rem 0;
+  padding: 0.85rem 1.1rem;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0 2px 2px 0;
+  font-size: 0.94rem;
+}
+
+.note.limit { border-left-color: var(--rule-strong); background: var(--code-bg); }
+.note .label {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.note.limit .label { color: var(--muted); }
+.note p:last-child { margin-bottom: 0; }
+
+/* ---------- glossary list, key/definition rows ---------- */
+
+dl.terms {
+  display: grid;
+  grid-template-columns: minmax(7rem, 10rem) 1fr;
+  gap: 0.4rem 1.2rem;
+  margin: 1.2rem 0 1.8rem;
+  font-size: 0.94rem;
+}
+
+dl.terms dt { font-weight: 600; }
+dl.terms dd { margin: 0; color: var(--muted); }
+
+/* ---------- footer ---------- */
+
+footer.bookfoot {
+  max-width: calc(var(--nav-w) + var(--measure) + 6rem);
+  margin: 0 auto;
+  padding: 1.5rem 0 3rem;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.8rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  justify-content: space-between;
+}
+
+/* ---------- mobile ---------- */
+
+@media (max-width: 900px) {
+  .frame {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding-block: 1.5rem 4rem;
+  }
+  nav.toc {
+    position: static;
+    max-height: none;
+    margin-bottom: 2rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--rule);
+    background: var(--code-bg);
+    overflow: visible;
+  }
+  nav.toc ol { columns: 2; column-gap: 1.5rem; }
+  nav.toc li li { margin-left: 0; }
+  body { font-size: 16px; }
+  h1 { font-size: 1.85rem; }
+  h2 { font-size: 1.32rem; margin-top: 2.75rem; }
+  dl.terms { grid-template-columns: 1fr; gap: 0.1rem; }
+  dl.terms dd { margin: 0 0 0.6rem; }
+}
+
+@media (max-width: 520px) {
+  nav.toc ol { columns: 1; }
+  .brand .book { display: none; }
+  pre { font-size: 0.76rem; }
+}
+
+/* ---------- print ---------- */
+
+@media print {
+  :root { --paper: #fff; --ink: #000; --muted: #444; --rule: #ccc; --rule-strong: #999; --accent: #0b5d57; --accent-ink: #084a45; --accent-soft: #f0f5f4; --code-bg: #f5f5f2; }
+  body { font-size: 10.5pt; padding: 0; }
+  .topbar, nav.toc, .langswitch { display: none !important; }
+  .frame { display: block; max-width: none; padding: 0; }
+  main { max-width: none; }
+  h1 { font-size: 22pt; }
+  h2 { font-size: 14pt; break-after: avoid; }
+  h3 { break-after: avoid; }
+  figure, table, pre, .note { break-inside: avoid; }
+  a { color: inherit; text-decoration: none; }
+  footer.bookfoot { border-top: 1px solid #999; }
+}
+
+/* language sections: only the chosen one is shown */
+[data-lang][hidden] { display: none !important; }

@@ -1,0 +1,13 @@
+<workout_file>
+    <name>Climbs 3×15</name>
+    <description>3×15 min bei 86 % FTP mit 6 min Pause. Ziel: Kraft am Berg bei niedriger Trittfrequenz. Gesamt rund 81 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Climbs" />
+    </tags>
+    <workout>
+        <Warmup Duration="720" PowerLow="0.35" PowerHigh="0.7" Cadence="85" />
+        <IntervalsT Repeat="3" OnDuration="900" OffDuration="360" OnPower="0.86" OffPower="0.5" Cadence="60" CadenceResting="80" />
+        <Cooldown Duration="360" PowerLow="0.65" PowerHigh="0.3" Cadence="80" />
+    </workout>
+</workout_file>

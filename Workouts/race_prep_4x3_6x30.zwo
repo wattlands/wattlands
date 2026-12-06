@@ -1,0 +1,15 @@
+<workout_file>
+    <name>Race Prep 4×3 + 6×30 s</name>
+    <description>4×3 min Renntempo, 6×30 s Antritt, 12 min Tempo. Ziel: Renntempo mit Antritten und Tempowechseln. Gesamt rund 67 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Race Prep" />
+    </tags>
+    <workout>
+        <Warmup Duration="900" PowerLow="0.35" PowerHigh="0.75" Cadence="85" />
+        <IntervalsT Repeat="4" OnDuration="180" OffDuration="120" OnPower="1.15" OffPower="0.6" Cadence="95" CadenceResting="85" />
+        <IntervalsT Repeat="6" OnDuration="30" OffDuration="90" OnPower="1.5" OffPower="0.45" Cadence="105" CadenceResting="75" />
+        <SteadyState Duration="720" Power="0.92" Cadence="88" />
+        <Cooldown Duration="480" PowerLow="0.65" PowerHigh="0.3" Cadence="80" />
+    </workout>
+</workout_file>

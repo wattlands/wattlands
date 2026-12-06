@@ -1,0 +1,13 @@
+<workout_file>
+    <name>Erholung 40</name>
+    <description>Lockere Grundlage mit sanfter Steigerung.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Recovery"/>
+    </tags>
+    <workout>
+        <SteadyState Duration="900" Power="0.5" Cadence="90"/>
+        <Ramp Duration="600" PowerLow="0.5" PowerHigh="0.65"/>
+        <SteadyState Duration="900" Power="0.55"/>
+    </workout>
+</workout_file>

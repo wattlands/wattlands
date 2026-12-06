@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wattlands Benutzerhandbuch</title>
+<meta name="description" content="Das Handbuch zu Wattlands: Geräte verbinden, fahren, trainieren, Rennen fahren, online fahren, einstellen — auf Deutsch und Englisch.">
+<link rel="stylesheet" href="handbuch.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">Wattlands
+    <span class="book" data-lang="de">Benutzerhandbuch</span>
+    <span class="book" data-lang="en" hidden>User Handbook</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="langswitch" role="group" aria-label="Sprache / Language">
+    <button type="button" data-lang="de" aria-pressed="true">Deutsch</button>
+    <button type="button" data-lang="en" aria-pressed="false">English</button>
+  </div>
+</header>
+
+<div data-lang="de">
+<div class="frame">
+
+<nav class="toc" aria-label="Inhalt">
+  <p class="toc-title">Inhalt</p>
+  <ol>
+    <li><a href="#willkommen">Willkommen</a></li>
+    <li><a href="#installation">Installation</a>
+      <ol>
+        <li><a href="#voraussetzungen">Voraussetzungen</a></li>
+        <li><a href="#erster-start">Der erste Start</a></li>
+      </ol>
+    </li>
+    <li><a href="#geraete">Geräte verbinden</a></li>
+    <li><a href="#fahren">Fahren</a>
+      <ol>
+        <li><a href="#leistung">Leistung, Gänge, Modi</a></li>
+        <li><a href="#strecke">Auf der Strecke</a></li>
+        <li><a href="#steuerung">Steuerung</a></li>
+        <li><a href="#kamera">Kamera und Foto</a></li>
+      </ol>
+    </li>
+    <li><a href="#welten">Welten</a></li>
+    <li><a href="#strecken">Strecken und Segmente</a></li>
+    <li><a href="#training">Training</a></li>
+    <li><a href="#rennen">Rennen und Gruppenfahrten</a></li>
+    <li><a href="#online">Online fahren</a></li>
+    <li><a href="#fortschritt">Fortschritt und Garage</a></li>
+    <li><a href="#fahrten">Fahrten, FIT und Strava</a></li>
+    <li><a href="#einstellungen">Einstellungen</a></li>
+    <li><a href="#probleme">Wenn etwas nicht läuft</a></li>
+    <li><a href="#ueber">Über dieses Handbuch</a></li>
+  </ol>
+</nav>
+
+<main id="de-inhalt">
+
+<h1>Wattlands</h1>
+<p class="subtitle">Ein Indoor-Radspiel für Trainer und Leistungsmesser. Dieses Handbuch führt vom ersten Start bis zur eigenen Runde am Pordoi.</p>
+
+<h2 id="willkommen"><span class="num">01</span>Willkommen</h2>
+
+<p class="lead">Wattlands ist ein Radspiel für drinnen. Du fährst mit deinem eigenen Rad auf einem Trainer oder mit einem Leistungsmesser deine Runden durch elf Welten — von der Großstadt über Alpenpässe bis zur Raumstation. Du kannst frei fahren, strukturierte Workouts abarbeiten, deine FTP testen, gegen ein Feld aus Bots rennen oder mit anderen online unterwegs sein.</p>
+
+<p>Alles, was du während der Fahrt siehst, ist in Echtzeit gerendert. Steigungen wirken auf den Trainer, Windschatten und Kurven auf dein Tempo, und die Strecke zählt jede Kurve — auf der Sella Ronda sind das 12 463 Straßenkanten auf 50 Kilometern rund um die Vier Pässe.</p>
+
+<figure>
+  <img src="img/fahrt.jpg" alt="Fahrt auf der Sella Ronda: HUD mit Leistung, Trittfrequenz, Puls, Kilometerstand, Steigung 6,1 Prozent und Karte der Runde" width="1400" height="788">
+  <figcaption>Unterwegs auf der Sella Ronda, kurz vor Corvara. Links die Leistungs- und Pulsanzeige, unten die Karte der Runde, rechts die Steigung.</figcaption>
+</figure>
+
+<h2 id="installation"><span class="num">02</span>Installation</h2>
+
+<h3 id="voraussetzungen">Voraussetzungen</h3>
+
+<dl class="terms">
+<dt>Rechner</dt><dd>Mac mit Apple Silicon oder Intel-Prozessor und einer Grafik, die Metal unterstützt. Fassung 1.2 wird für macOS ausgeliefert.</dd>
+<dt>Platz</dt><dd>Rund 2,5 GB für die Installation, das Archiv ist 2,1 GB groß.</dd>
+<dt>Trainer</dt><dd>Ein Trainer oder Leistungsmesser mit Bluetooth. Steuerbare Trainer (FTMS) übernehmen Steigung und ERG-Vorgaben; ein reiner Leistungsmesser funktioniert ebenfalls, dann fährst du nach Gefühl.</dd>
+<dt>Puls</dt><dd>Optional ein Brustgurt. Ohne Gurt bleibt die Pulsanzeige leer, die Fahrt läuft trotzdem.</dd>
+<dt>Netz</dt><dd>Nur für das Online-Fahren. Alles andere läuft ohne Verbindung.</dd>
+</dl>
+
+<h3 id="erster-start">Der erste Start</h3>
+
+<ol>
+  <li>Entpacke das Archiv und ziehe den entpackten Ordner an eine Stelle, an der er bleiben darf. Darin liegen <strong>Wattlands.app</strong>, <strong>Wattlands-start.command</strong> und die Brücke für den Trainer.</li>
+  <li>Starte das Spiel über <strong>Wattlands-start.command</strong>. Das Skript kümmert sich zuerst um die Verbindung zum Trainer und öffnet dann das Spiel; wenn die Python-Umgebung fehlt, verbindet sich das Spiel selbst über Bluetooth. macOS fragt beim ersten Mal nach der Bluetooth-Berechtigung — ohne sie findet das Spiel keinen Trainer.</li>
+  <li>Meldet macOS beim ersten Start, die App sei von einem unbekannten Entwickler: <strong>Wattlands.app</strong> im Finder mit der rechten Maustaste anklicken und <strong>Öffnen</strong> wählen. Die App ist nicht bei Apple notarisiert; ab dem zweiten Start öffnet sie sich normal. Wer die Sperre lieber vorher aufhebt, entfernt sie im Terminal mit <code>xattr -dr com.apple.quarantine Wattlands.app</code>.</li>
+  <li>Das Spiel öffnet den Startbildschirm mit vier Schritten: <strong>Geräte</strong>, <strong>Modus</strong>, <strong>Welt</strong>, <strong>Strecke</strong>.</li>
+  <li>Verbinde im ersten Schritt deine Geräte. Wenn du nur schauen willst, starte in den Testmodus — du fährst dann mit einer festen Leistung.</li>
+  <li>Wähle Modus, Welt und Strecke, und es geht los.</li>
+</ol>
+
+<div class="note">
+<span class="label">Gut zu wissen</span>
+<p>Das Profil liegt in den Einstellungen des Spiels, nicht in einem Konto. Gewicht, FTP und Maximale Herzfrequenz bestimmen, wie das Spiel deine Leistung bewertet; trag sie beim ersten Start ein. Für das Online-Fahren kommt ein Konto auf dem Wattlands-Server dazu.</p>
+</div>
+
+<div class="note limit">
+<span class="label">Wo die Dateien liegen</span>
+<p>Die fertige App läuft in der macOS-Sandbox. Profil, Fahrten und Protokolle liegen deshalb nicht im Programmordner, sondern unter <code>~/Library/Containers/de.wattlands.Wattlands/Data/Library/</code>: Profil und Fahrten unter <code>Application Support/Epic/Wattlands/Saved</code>, die Protokolle unter <code>Logs/Wattlands</code>. Wer das Spiel aus dem Quelltext im Editor startet, hat ein zweites, getrenntes Profil in <code>Saved</code> des Projektordners.</p>
+</div>
+
+<h2 id="geraete"><span class="num">03</span>Geräte verbinden</h2>
+
+<p>Die Geräteseite heißt „Alles bereit?“. Sie zeigt vier Kacheln — <strong>Leistung</strong>, <strong>Trittfrequenz</strong>, <strong>Puls</strong> und <strong>Steuerung</strong> — und darunter die gefundenen Geräte. Was verbunden ist, steht in der Kachel; was fehlt, lässt sich dort suchen.</p>
+
+<figure>
+  <img src="img/geraete.jpg" alt="Geräteseite mit den Kacheln Leistung, Trittfrequenz, Puls und Steuerung" width="1400" height="788">
+  <figcaption>Die Geräteseite. Oben die vier Kacheln, darunter die Geräte in Reichweite.</figcaption>
+</figure>
+
+<dl class="terms">
+<dt>Leistung</dt><dd>Dein Trainer oder Leistungsmesser. Ohne dieses Gerät gibt es keine Watt und damit kein Fahren.</dd>
+<dt>Trittfrequenz</dt><dd>Kommt meist vom Trainer selbst. Ein eigener Sensor wird zusätzlich erkannt; ohne eigenen Sensor nimmt das Spiel die Trittfrequenz der Leistungsquelle.</dd>
+<dt>Puls</dt><dd>Brustgurt oder optischer Sensor.</dd>
+<dt>Steuerung</dt><dd>Der steuerbare Trainer. Er bekommt Steigung und, im Workout, die Zielwatt vorgegeben. Darunter liegen <em>Kalibrieren</em> und <em>Status</em>.</dd>
+</dl>
+
+<p>Jeder Kanal steht auf <strong>Automatisch</strong>, auf <strong>Aus</strong> oder auf einem bestimmten Gerät. <kbd>←</kbd> und <kbd>→</kbd> schalten durch; <kbd>Enter</kbd> öffnet die Geräteliste in Reichweite, und ein <kbd>Enter</kbd> auf einem Gerät wählt es aus und schaltet den Autoconnect ein. Mit der <kbd>Leertaste</kbd> schaltest du den Autoconnect des gewählten Geräts um, mit <kbd>D</kbd> trennst du die Verbindung. Wahl und Autoconnect merkt sich das Profil; beim nächsten Start verbindet sich das Gerät von selbst. Verbundene Kanäle werden grün, und hinter „Automatisch“ steht das Gerät, das gerade liefert — zum Beispiel <em>Automatisch · KICKR CORE</em>.</p>
+
+<p>Ganz unten steht der Bluetooth-Zustand: <em>bereit</em>, <em>Bluetooth aus</em>, <em>Bluetooth nicht erlaubt</em> oder <em>Bluetooth nicht verfügbar</em>. Wenn ein Trainer schon mit einer anderen App verbunden ist, gibt er sich hier nicht zu erkennen — trenne ihn dort zuerst. Ein Leistungsmesser am selben Rad stört den Trainer nicht; verbunden wird, was du auf der Geräteseite auswählst.</p>
+
+<h4>Kalibrieren</h4>
+
+<p>Ein steuerbarer Trainer lässt sich kalibrieren. <kbd>Enter</kbd> auf <em>Kalibrieren</em> startet den Spindown: zügig auf etwa 30 km/h treten und dann ausrollen lassen. Das Spiel meldet <em>läuft</em>, <em>fertig</em> oder <em>fehlgeschlagen oder nicht unterstützt</em>. Ein reiner Leistungsmesser kann nicht kalibriert werden, ein Trainer über ANT+ ebenfalls nicht.</p>
+
+<h4>Ohne Trainer fahren</h4>
+
+<p>Für eine schnelle Runde ohne Hardware simuliert die Tastatur die Leistung: <kbd>↑</kbd> und <kbd>↓</kbd>, am Gamepad das Steuerkreuz. Kommen drei Sekunden lang keine Trainerdaten, übernimmt sie von selbst; die Quelle im HUD zeigt dann <em>Tastatur</em> statt <em>Trainer</em>.</p>
+
+<p>Im Tab <strong>Trainer</strong> der Einstellungen sitzt außerdem die <strong>Schwierigkeit</strong>. Sie dämpft oder verstärkt, wie stark Steigungen auf den Trainer wirken; bei 100 Prozent fährt sich ein Pass so, wie er im Profil steht.</p>
+
+<h2 id="fahren"><span class="num">04</span>Fahren</h2>
+
+<h3 id="leistung">Leistung, Gänge, Modi</h3>
+
+<p>Deine Leistung kommt vom Gerät. Das Spiel rechnet daraus Tempo, Windwiderstand, Rollwiderstand und Steigung — bergauf langsamer, im Windschatten schneller. Zwei Betriebsarten bestimmen, wer die Watt vorgibt:</p>
+
+<dl class="terms">
+<dt>SIM</dt><dd>Du fährst die Strecke. Der Trainer stellt die Steigung ein, du bestimmst die Leistung über deine Beine und die Gänge.</dd>
+<dt>ERG</dt><dd>Der Trainer hält die Zielwatt, unabhängig von Trittfrequenz und Gang. So laufen Workouts und der FTP-Test.</dd>
+</dl>
+
+<p><kbd>E</kbd> schaltet zwischen beiden um. In der freien Fahrt ist SIM die Regel; im Workout übernimmt ERG. Die Gänge liegen auf <kbd>Bild&nbsp;auf</kbd> und <kbd>Bild&nbsp;ab</kbd>, am Gamepad auf den Schultertasten. Ein Gangwechsel ist kein Schalten im Getriebe, sondern eine feinere Stufe für den Trainer.</p>
+
+<h3 id="strecke">Auf der Strecke</h3>
+
+<p>Die Straße gehört dir nicht allein. Pacer-Gruppen mit 2,0, 3,0 und 4,0 Watt pro Kilogramm fahren immer mit, dazu Verkehr, Zuschauer und Tiere. Drei Dinge ändern dein Tempo stärker, als man denkt:</p>
+
+<ul>
+  <li><strong>Windschatten.</strong> Hinter einem Fahrer fällt der Luftwiderstand um bis zu 30 Prozent; je weiter du zurückfällst und je stärker du seitlich versetzt bist, desto weniger bleibt davon. Die Anzeige zeigt, wenn du im Windschatten sitzt.</li>
+  <li><strong>Kurven.</strong> In engen Kurven ist deine Kurvengeschwindigkeit begrenzt; zu schnell heißt: du wirst langsamer und verlierst die Ideallinie.</li>
+  <li><strong>Untergrund.</strong> Asphalt, Kopfsteinpflaster, Schotter, Sand, Schnee und Eis haben eigenen Rollwiderstand und eigenen Grip. Auf der Eiswelt liegen Schnee und Eis auf festen Abschnitten.</li>
+  <li><strong>Gefälle.</strong> Ab etwa minus drei Prozent hilft Treten kaum noch. Wer bergab nicht in die Pedale kommt, rollt trotzdem — aber langsamer als die Gruppe.</li>
+</ul>
+
+<p>Mit <kbd>←</kbd> und <kbd>→</kbd> wechselst du die Spur, am Gamepad mit dem linken Stick; vor einer Abzweigung nimmt nur die Richtung zur Abzweigung sie, die andere bleibt auf der Route. Bremsen liegt auf <kbd>Shift</kbd> beziehungsweise dem linken Trigger, und zwar mit fünf Metern pro Sekundenquadrat — auch bergab. <kbd>N</kbd> überspringt im Workout den laufenden Abschnitt.</p>
+
+<p><strong>Selbst lenken.</strong> Normalerweise lenkt das Spiel für dich. Mit „Lenken: Selbst“ im Pausemenü oder in den Einstellungen drehen Pfeiltasten oder linker Stick den Lenker: das Rad hält seine Richtung, bis du lenkst, und ohne Eingabe läuft es in der Kurve an den Rand; dort kostet jeder Kontakt Tempo. Vor Kehren bremst du selbst (Shift oder L2), wer zu schnell kommt, trägt es weit hinaus. An Abzweigungen entscheidet deine Position: rechts ab vom rechten Rand, links ab links der Mitte, sonst geht es weiter auf der Route. Umkehren geht überall, langsam (unter etwa 13 km/h) und mit vollem Einschlag.</p>
+
+<h4>Power-Ups</h4>
+
+<p>Auf jeder Runde liegen vier farbige Bögen, bei 20, 40, 60 und 80 Prozent. Welcher Typ in einem Bogen steckt, ist je Welt festgelegt. Du trägst immer nur eines mit; solange dein Vorrat voll ist, lässt du weitere Bögen aus. <kbd>Leertaste</kbd> setzt es ein:</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Power-Up</th><th>Wirkung</th></tr></thead>
+<tbody>
+<tr><td>Feder</td><td>20 Sekunden lang zählt dein Gewicht nur zu 80 Prozent.</td></tr>
+<tr><td>Aero-Helm</td><td>20 Sekunden lang ein Viertel weniger Luftwiderstand.</td></tr>
+<tr><td>Windschatten-Boost</td><td>30 Sekunden lang 40 Prozent weniger Luftwiderstand.</td></tr>
+<tr><td>Unsichtbarkeit</td><td>10 Sekunden lang sehen dich die anderen nicht.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="steuerung">Steuerung</h3>
+
+<div class="tablewrap">
+<table>
+<caption>Alle Tasten der Fahrt. Am Gamepad gilt die mittlere Spalte.</caption>
+<thead><tr><th>Taste</th><th>Gamepad</th><th>Wirkung</th></tr></thead>
+<tbody>
+<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Steuerkreuz</td><td>Leistung erhöhen / senken; im Workout mit Trainer stattdessen die Workout-Basis um je ein Prozent (bis ±10)</td></tr>
+<tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>linker Stick</td><td>Spur wechseln; vor einer Abzweigung nimmt die Richtung zur Abzweigung sie</td></tr>
+<tr><td><kbd>Bild&nbsp;auf</kbd> / <kbd>Bild&nbsp;ab</kbd></td><td>R1 / L1</td><td>Gang 1 bis 12, nur mit Trainer</td></tr>
+<tr><td><kbd>Shift</kbd></td><td>L2</td><td>bremsen</td></tr>
+<tr><td><kbd>E</kbd></td><td></td><td>zwischen ERG und SIM umschalten</td></tr>
+<tr><td><kbd>Leertaste</kbd></td><td>X</td><td>Power-Up einsetzen</td></tr>
+<tr><td><kbd>1</kbd>–<kbd>7</kbd></td><td></td><td>Kamera: hinten, nah, Kopf, Seite, vorn, Vogel, Drohne</td></tr>
+<tr><td><kbd>8</kbd></td><td>Y</td><td>automatische Kamera, Wechsel jede Minute</td></tr>
+<tr><td><kbd>M</kbd>, Rechtsklick</td><td>Start</td><td>Pausenmenü öffnen und schließen</td></tr>
+<tr><td><kbd>O</kbd></td><td></td><td>Einstellungen öffnen und schließen</td></tr>
+<tr><td><kbd>P</kbd></td><td></td><td>Fotomodus; <kbd>P</kbd> oder <kbd>Esc</kbd> führt zurück</td></tr>
+<tr><td><kbd>Enter</kbd></td><td></td><td>bestätigen; im Chat senden; im Fotomodus das Bild speichern</td></tr>
+<tr><td><kbd>U</kbd></td><td></td><td>die neueste fremde Chatzeile melden</td></tr>
+<tr><td><kbd>N</kbd></td><td></td><td>den laufenden Workout-Abschnitt überspringen</td></tr>
+<tr><td><kbd>R</kbd> <kbd>G</kbd> <kbd>B</kbd> <kbd>V</kbd></td><td></td><td>Daumen hoch, winken, Ellenbogen, Siegerpose — je drei Sekunden</td></tr>
+<tr><td><kbd>T</kbd> / <kbd>X</kbd></td><td></td><td>trinken / einen Arm ausschütteln</td></tr>
+<tr><td><kbd>L</kbd></td><td></td><td>Griffhaltung wechseln; hält drei Minuten gegen die Automatik</td></tr>
+<tr><td><kbd>H</kbd></td><td></td><td>Tastenübersicht ein- und ausblenden</td></tr>
+<tr><td><kbd>Esc</kbd></td><td></td><td>zurück und schließen</td></tr>
+<tr><td><kbd>F1</kbd>–<kbd>F9</kbd></td><td></td><td>die ersten neun Welten, von Dschungel bis Dörfer; gesperrte Welten nennen ihr Level. Auf dem Mac mit <kbd>Fn</kbd></td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="kamera">Kamera und Foto</h3>
+
+<p>Sieben Ansichten stehen bereit — <em>hinten</em>, <em>nah</em>, <em>Kopf</em>, <em>Seite</em>, <em>vorn</em>, <em>Vogel</em> und <em>Drohne</em> — dazu die automatische Kamera, die jede Minute die Perspektive wechselt. In der Kopfansicht blendet das Spiel deinen eigenen Körper aus, damit nichts die Sicht verdeckt.</p>
+
+<p>Mit <kbd>P</kbd> beginnt der Fotomodus. Die Welt hält an, das HUD verschwindet, und du fliegst mit der Kamera frei: Maus zum Blicken, <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> zum Bewegen, <kbd>Q</kbd> und <kbd>E</kbd> zum Heben und Senken, <kbd>Shift</kbd> dreifach schnell. Die Blende steht auf 0,8 und hält den Fahrer scharf. <kbd>Enter</kbd> speichert das Bild ohne HUD in <code>Saved/Screenshots</code>.</p>
+
+<h4>Fahrleiste und Maus</h4>
+
+<p>Unten links liegt die Fahrleiste: <em>Kamera</em> als Aufklapper über die sieben Ansichten, der Gang auf <em>−</em> und <em>+</em>, <em>ERG</em> beziehungsweise <em>SIM</em>, <em>Foto</em>, <em>Gesten</em> mit allen sieben Gesten, der Name der aktuellen Griffhaltung, <em>Tasten</em> und <em>Pause</em>. Gedrückt halten wiederholt die Aktion, und ein Knopf, der gerade nichts täte, ist ausgegraut. Der Zeiger verschwindet nach drei Sekunden Stillstand und kommt bei der ersten Bewegung zurück; die Fahrt läuft dabei weiter.</p>
+
+<h2 id="welten"><span class="num">05</span>Welten</h2>
+
+<p>Elf Welten sind eingebaut. Jede öffnet sich mit einem Level; fahren kannst du ab Level 1 in der ersten. Die ersten neun Welten erscheinen als Karte, Stelvio und Sella Ronda darunter als Zeile; gesperrte Welten tragen ein Schloss und nennen das Level, ab dem sie offen sind.</p>
+
+<figure>
+  <img src="img/welten.jpg" alt="Weltauswahl: neun Weltkarten im Raster, darunter Stelvio und Sella Ronda als Listenzeilen" width="1400" height="788">
+  <figcaption>Die Weltauswahl. Neun Welten erscheinen als Karte, weitere als Zeile darunter.</figcaption>
+</figure>
+
+<div class="tablewrap">
+<table>
+<caption>Die elf Welten, das Level, ab dem sie offen sind, und ihre Runde.</caption>
+<thead><tr><th>Welt</th><th class="num">ab Level</th><th class="num">Runde</th><th class="num">Anstieg</th><th>Was sie ausmacht</th></tr></thead>
+<tbody>
+<tr><td>Dschungel</td><td class="num">1</td><td class="num">8 km</td><td class="num">70 hm</td><td>Regenwald unter dichtem Kronendach, Fluss mit Wasserfall, Steinbrücke, Tempelruine, ein 80-Meter-Tunnel, drei Schotter-Nebenwege.</td></tr>
+<tr><td>Großstadt</td><td class="num">3</td><td class="num">30 km</td><td class="num">—</td><td>Rennstrecke durch die Häuserschluchten, Querstraßen, sechs Nebenwege, Publikum und viel Verkehr.</td></tr>
+<tr><td>Alpen</td><td class="num">6</td><td class="num">—</td><td class="num">960 hm</td><td>Eine Passstraße mit acht Prozent, danach die Abfahrt auf der gespiegelten Seite; Nadelwald und Zuschauer ab sechs Prozent.</td></tr>
+<tr><td>Küste</td><td class="num">9</td><td class="num">11,3 km</td><td class="num">—</td><td>Mittelmeerstraße über die Klippen, Strand, Kalkstein und Möwen; drei Nebenwege, einer als Schleife.</td></tr>
+<tr><td>Wüste</td><td class="num">12</td><td class="num">12 km</td><td class="num">45 hm</td><td>Sahara mit Dünen und Sandsteinplatten, Wadi-Sprint, Mesa-Anstieg, Kamelkarawanen und Echsen.</td></tr>
+<tr><td>Eis</td><td class="num">15</td><td class="num">16 km</td><td class="num">35 hm</td><td>Zugefrorener See, Gletscherzungen, Nadelwald; Schnee und Eis liegen auf festen Abschnitten.</td></tr>
+<tr><td>Neon</td><td class="num">18</td><td class="num">18 km</td><td class="num">12 hm</td><td>Nachtstadt mit Leuchtreklamen und Lichtbögen, violettem Himmel und Sternen.</td></tr>
+<tr><td>Raumstation</td><td class="num">21</td><td class="num">8 km</td><td class="num">flach</td><td>Ein Ring aus Deckplatten mit Glasboden, befahrbarer Rampenturm, Reaktoren und Hangar; keine Jahreszeit, kein Wetter.</td></tr>
+<tr><td>Dörfer</td><td class="num">24</td><td class="num">12 km</td><td class="num">55 hm</td><td>Felder und Hecken, drei Dorfrunden mit eigenen Ringen, Straßenlaternen; im Herbst Laub, im Winter Schnee.</td></tr>
+<tr><td>Stelvio</td><td class="num">27</td><td class="num">51,2 km</td><td class="num">1 841 hm</td><td>Von Prad auf 910 Metern zum Joch auf 2 751 Metern und auf derselben Straße zurück; 48 Kehren zwischen Kilometer 8,6 und 24,9.</td></tr>
+<tr><td>Sella Ronda</td><td class="num">30</td><td class="num">50,0 km</td><td class="num">1 613 hm</td><td>Vier Pässe als eine Runde — Sella, Gardena, Campolongo und Pordoi — zwischen 1 517 und 2 204 Metern, mit 92 Kehren.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note limit">
+<span class="label">Sella Ronda</span>
+<p>Die Runde ist der geschlossene Rundkurs ab der Gabelung bei Canazei. Die Vorlage — eine Strava-Aufzeichnung — fährt das Zubringer-Stück von Mazzin dorthin zweimal; eine geschlossene Runde kann dieselbe Straße nicht doppelt tragen, deshalb fehlt es hier. Die Zahl in der Tabelle ist die im Spiel gemessene Länge der Runde.</p>
+</div>
+
+<h2 id="strecken"><span class="num">06</span>Strecken und Segmente</h2>
+
+<p>Jede Welt bringt eigene Strecken mit. Auf der Seite <strong>Strecke</strong> wählst du sie; jede zeigt Länge und Höhenmeter, ein <em>✓</em> markiert die schon gefahrenen, und <em>aktiv</em> steht an der Route, auf der du gerade unterwegs bist.</p>
+
+<dl class="terms">
+<dt>Runde</dt><dd>Gibt es in jeder Welt. Ist sie länger als 25 Kilometer, kommt die <em>Große Runde</em> dazu — dieselbe Strecke, zweimal gefahren; in der Stadt sind das über 60 Kilometer.</dd>
+<dt>Nebenwege</dt><dd>Jeder Seitenweg wird eine eigene Route, eine Runde oder ein Punkt-zu-Punkt-Ziel. Wo zwei Wege zusammenlaufen, entsteht daraus eine Schleife; benachbarte Wege werden zu einer Tour verbunden.</dd>
+<dt>Erkunden</dt><dd>Nur in Welten mit Seitenwegen: alle Wege in einer Fahrt, ohne Zubringer.</dd>
+</dl>
+
+<p>Auf mehrrundigen Strecken meldet das HUD nach jeder Runde <em>Runde 1/2</em>. Erst die letzte Runde zählt als gefahren und stellt eine Bestzeit über alle Runden.</p>
+
+<h3>Segmente</h3>
+
+<p>In jeder Welt gibt es einen Sprint, eine Bergwertung und die ganze Runde als Segment mit eigener Zeitmessung. Start und Ziel sind als Bogen in der Farbe des Segments markiert — grün für den Sprint, rot für die Bergwertung, orange für die Runde. Das HUD zeigt oben links Namen, laufende Zeit, Bestzeit und den Abstand zum Bestzeittempo: grün, wenn du schneller bist, rot, wenn langsamer. Auf der Karte sind Sprint und Bergwertung farbig eingezeichnet.</p>
+
+<p>Wer eine Segmentbestzeit in dieser Sitzung fährt, trägt sie sichtbar: grün nach einem Sprint, weiß-rot gepunktet nach einer Bergwertung, orange nach einer Runde. Jede Welt beginnt mit ihrer eigenen Sitzung. Die Bestzeiten selbst bleiben über die Sitzung hinaus gespeichert, ebenso deine besten Durchschnittsleistungen über 5 Sekunden sowie 1, 5 und 20 Minuten.</p>
+
+<p>Gemessen wird auf der Runde und der Großen Runde. Wer die Runde verlässt, verliert die laufende Sprint- oder Bergzeit — ein Abzweig mitten im Segment kostet also den Versuch, nicht die Bestzeit.</p>
+
+<div class="note">
+<span class="label">Sella Ronda</span>
+<p>Die Runde folgt der Strava-Aufzeichnung der Vier Pässe. Sie misst nach der Punktliste 49,82 Kilometer und 1 613 Höhenmeter; die gebaute Straße ist mit 50,0 Kilometern und 1 613 Höhenmetern 0,3 Prozent länger, weil Kurven rund laufen. Die Anzeige folgt der gebauten Straße.</p>
+</div>
+
+<h2 id="training"><span class="num">07</span>Training</h2>
+
+<h3>Workouts</h3>
+
+<p>Die Bibliothek enthält 111 strukturierte Einheiten in der <code>.zwo</code>-Datei, dem offenen Format aus der Zwift-Welt. Sie sind in neun Kategorien sortiert: FTP Build, Sweet Spot, Threshold, VO2max, Sprint, Endurance, Recovery, Climbs und Race Prep. Jede Zeile nennt Name, Dauer und den mittleren Anteil deiner FTP; tippst du zu suchen an, filtert die Liste nach Name, Kategorie, Dauer und Inhalt.</p>
+
+<p>Eine Einheit besteht aus Abschnitten mit Zielwatt, ausgedrückt als Anteil der FTP — 0,75 heißt 75 Prozent. Im ERG-Modus hält der Trainer den Sollwert, und das HUD zeigt den laufenden Abschnitt, die Zielwatt in der Farbe ihrer Zone, ein etwaiges Kadenzziel, die Restzeit und den nächsten Sollwert. Weicht deine Leistung ab, färbt sich die Anzeige: grün bis fünf Prozent, gelb bis fünfzehn, darüber rot.</p>
+
+<p>Mit den Pfeiltasten <kbd>↑</kbd> und <kbd>↓</kbd> verschiebst du im Workout die Basis um je ein Prozent, höchstens zehn Prozent nach oben oder unten — praktisch, wenn ein Tag stärker oder schwächer läuft als geplant. <kbd>N</kbd> überspringt den laufenden Abschnitt. Drei Sekunden vor jedem Wechsel piept es, beim Wechsel zeigt die Bildmitte zwei Sekunden lang <em>Go</em> oder <em>Rest</em>, und am Ende steht <em>Workout beendet</em> mit der gutgeschriebenen Erfahrung; danach fährst du frei weiter.</p>
+
+<p>Eigene Einheiten legst du als <code>.zwo</code>-Datei in den Ordner <code>Workouts</code> — Pflicht sind ein Name und mindestens ein Abschnitt. Fehlt ein Tag, erscheint die Einheit unter <em>Weitere</em>. Aus einer anderen Trainings-App exportierte Workouts funktionieren genauso, solange sie dem Format folgen.</p>
+
+<h3>Trainingsplan</h3>
+
+<p>Unter der Bibliothek steht die Zeile <em>Nächste Einheit</em>. Sie führt dich durch einen Plan über vier Wochen mit je drei Einheiten, der zwischen Sweet Spot, VO2max und Erholung wechselt und danach von vorn beginnt. Gezählt werden beendete Workouts, nicht Kalendertage; ein FTP-Test oder eine Messfahrt unterbricht den Plan nicht.</p>
+
+<h3>FTP-Test</h3>
+
+<p>Zwei Tests stehen zur Wahl, beide über die Profilzeile <em>FTP-Test</em> erreichbar. Im <strong>Rampentest</strong> beginnst du bei 100 Watt, und jede Minute kommen 20 Watt dazu, bis 500 Watt; die FTP ergibt sich als 75 Prozent der besten Minute. Der <strong>20-Minuten-Test</strong> verlangt 20 Minuten so gleichmäßig wie möglich; 95 Prozent des Schnitts werden übernommen. Das Ergebnis wird gerundet, auf 50 bis 600 Watt begrenzt und ins Profil geschrieben — mit einer Meldung, die alten und neuen Wert nennt. Während des Tests ist ERG aus; du fährst nach Gefühl.</p>
+
+<h3>Zonen</h3>
+
+<div class="tablewrap">
+<table>
+<caption>Leistungs- und Pulszonen in Prozent der FTP beziehungsweise der maximalen Herzfrequenz.</caption>
+<thead><tr><th>Zone</th><th class="num">Leistung</th><th class="num">Puls</th><th>Gefühl</th></tr></thead>
+<tbody>
+<tr><td>Z1</td><td class="num">unter 60 %</td><td class="num">unter 60 %</td><td>locker, man kann sich unterhalten</td></tr>
+<tr><td>Z2</td><td class="num">60–75 %</td><td class="num">60–69 %</td><td>ruhig und gleichmäßig, Grundlage</td></tr>
+<tr><td>Z3</td><td class="num">76–89 %</td><td class="num">70–79 %</td><td>zügig, Sätze werden kürzer</td></tr>
+<tr><td>Z4</td><td class="num">90–104 %</td><td class="num">80–89 %</td><td>Schwelle, hartnäckig aber machbar</td></tr>
+<tr><td>Z5</td><td class="num">105–118 %</td><td class="num">ab 90 %</td><td>VO2max, nur Minuten</td></tr>
+<tr><td>Z6</td><td class="num">ab 119 %</td><td class="num">—</td><td>Sprint, Sekunden</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Im Pausenmenü zeigt die Zeile <em>Zonen</em>, wie lange du seit dem Start in jeder Zone gefahren bist.</p>
+
+
+<h2 id="rennen"><span class="num">08</span>Rennen und Gruppenfahrten</h2>
+
+<p><strong>Rennen</strong> fährst du eine Runde gegen ein Feld aus Bots. Vor dem Start stellst du ein, wie viele Gegner mitfahren — zwischen einem und zwanzig — und wie stark sie sind, von 2,7 bis 3,9 Watt pro Kilogramm. Nach fünf Sekunden Countdown geht es los: Das Feld fährt taktisch, attackiert alle zwanzig bis fünfunddreißig Sekunden für acht Sekunden mit 120 Prozent und zieht auf den letzten 300 Metern auf 145 Prozent an. Die Ergebnisliste führt nach Zeit, und bei gleicher Zeit entscheidet die Reihenfolge im Einlauf. Wer vorne mitfahren will, muss Windschatten lesen und den Sprint abwarten.</p>
+
+<p><strong>Gruppenfahrten</strong> haben einen Gruppenleiter, der mit 2,5 Watt pro Kilogramm fährt und auf Nachzügler wartet: Fällst du mehr als 40 Meter zurück, nimmt er Leistung heraus, bis du wieder unter 15 Metern bist. Drei Mitfahrer orientieren sich an deinem Tempo. Das ist der ruhige Weg, eine neue Welt kennenzulernen — die Gruppe hält zusammen, du kannst dich hinten ausruhen und trotzdem die Strecke sehen.</p>
+
+<p>Außerhalb von Rennen und Gruppenfahrten sind die Pacer-Gruppen mit 2,0, 3,0 und 4,0 Watt pro Kilogramm unterwegs, sodass du immer einen Anschluss findest, der zu deinem Tempo passt.</p>
+
+<h2 id="online"><span class="num">09</span>Online fahren</h2>
+
+<p>Das Spiel selbst ist kostenlos. Für das Fahren auf dem Wattlands-Server brauchst du ein Konto, das für den Serverzugang freigeschaltet ist — über ein Abo oder eine Freischaltung. Angelegt wird es im Spiel unter <strong>Profil → Konto</strong>; dort stehen die Zeilen <em>E-Mail</em>, <em>Passwort</em>, <em>Anmelden</em>, <em>Registrieren</em>, <em>Abo abschließen</em> und <em>Zurück</em>. Ohne Konto bleibt alles andere spielbar: freie Fahrt, Workouts, Rennen gegen Bots.</p>
+
+<dl class="terms">
+<dt>Anmeldung</dt><dd>E-Mail-Adresse und Passwort mit mindestens acht Zeichen. Nach der Anmeldung bleibt das Gerät 30 Tage angemeldet.</dd>
+<dt>Wer dich sieht</dt><dd>Fahrer im Umkreis von 50 Kilometern, höchstens 40 auf einmal. Was außerhalb liegt, wird nicht übertragen.</dd>
+<dt>Chat</dt><dd><kbd>Enter</kbd> öffnet die Zeile, <kbd>Enter</kbd> sendet, <kbd>Esc</kbd> verwirft. Höchstens 140 Zeichen. Mit <kbd>U</kbd> meldest du die neueste fremde Zeile. Im Tab Anzeige lässt sich der Chat abschalten.</dd>
+<dt>Rennen online</dt><dd>Online-Rennen laufen über denselben Weg; Startzeit und Reihenfolge gibt der Server vor, die Anmeldung ist dieselbe.</dd>
+</dl>
+
+<p>Der Schalter <strong>Online fahren</strong> im Hauptmenü nennt seinen Zustand im Klartext: <em>nicht angemeldet</em>, <em>keine Verbindung</em>, <em>aus</em> oder <em>an · 3 in Sicht · 42 ms</em>. Er bleibt gespeichert und gilt beim nächsten Start wieder.</p>
+
+<p>Der Server prüft, was das Spiel meldet, und rechnet die Geschwindigkeit aus Oberfläche und Steigung nach. Wer dauerhaft schneller meldet, als die Strecke hergibt, fällt auf — und die Verbindung wird getrennt. Das ist kein Misstrauen gegen dich, sondern der Grund, warum eine Bestenliste überhaupt etwas wert ist.</p>
+
+<h2 id="fortschritt"><span class="num">10</span>Fortschritt und Garage</h2>
+
+<p>Jede Fahrt bringt <strong>Erfahrung</strong>: 20 Punkte je Kilometer und 10 je Workout-Minute. Vom ersten Level zum zweiten braucht es 200 Punkte, danach je Level 20 mehr; Level 100 ist das letzte, und bis dorthin sind es insgesamt 116 820 Punkte. Die Welten öffnen sich entlang dieses Wegs.</p>
+
+<p><strong>Watt-Punkte</strong> verdienst du mit dem Fahren; sie sind die Währung der Garage. Du bekommst 10 Punkte je Kilometer zuzüglich 20 mal deine Leistung in Prozent der FTP, dazu einen Punkt je Höhenmeter. In der Garage änderst du zuerst die Figur: Hautton, Frisur, Haarfarbe und Brille. Darunter steht der Katalog aus Rahmen, Laufrädern und Farben — Rahmen und Laufräder tragen ihr Gewicht und ihren Luftwiderstand in Prozent, und beides merkt man bergauf beziehungsweise in der Ebene. Gekauft wird, was du dir leisten kannst; ausgerüstet wird, was du besitzt.</p>
+
+<p><strong>Abzeichen</strong> sammeln sich nebenher: 100 und 1 000 Kilometer insgesamt, die erste Bergwertung, zehn Bergwertungen als „Bergziege“, alle Routen einer Welt und für jede Strecke ein eigenes. Für Sprint-, Berg- und Rundenbestzeiten gibt es zusätzlich die Trikots aus dem Kapitel über Segmente. Deine Sammlung steht im Profil.</p>
+
+<h2 id="fahrten"><span class="num">11</span>Fahrten, FIT und Strava</h2>
+
+<p>Jede Fahrt wird aufgezeichnet: ein Punkt je Sekunde mit Leistung, Puls, Trittfrequenz, Tempo, Höhe und Position. Unter <strong>Fahrten</strong> siehst du die Historie und den Umfang der letzten sieben Tage, der letzten dreißig Tage und insgesamt.</p>
+
+<h3 id="aufzeichnung">Was auf der Platte landet</h3>
+
+<dl class="terms">
+<dt>JSON</dt><dd>Am Fahrtende — auch beim Weltwechsel — schreibt das Spiel die Fahrt als <code>Saved/Rides/&lt;Karte&gt;-&lt;Start&gt;.json</code>.</dd>
+<dt>FIT</dt><dd>Daneben entsteht dieselbe Fahrt als <code>.fit</code>: das Format, das Garmin Connect, Strava und intervals.icu lesen. Sie ist als virtuelle Fahrt gekennzeichnet (<code>sub_sport</code> 58, bei Strava „Virtual Ride“), nennt „Wattlands“ als Gerät und trägt bewusst keine Position — sonst zeichnete Strava eine erfundene Landkarte.</dd>
+<dt>Export</dt><dd>Dieselbe Datei liegt zusätzlich unter <code>Saved/Export</code>. Diesen Ordner kann TrainingPeaks oder intervals.icu direkt beobachten, ohne dass die App Zugriff auf <code>Saved/Rides</code> braucht.</dd>
+<dt>Absturz</dt><dd>Alle 15 Sekunden sichert das Spiel den Stand in eine <code>.part</code>-Datei. Stürzt es ab, übernimmt der nächste Start diesen Stand als normale Fahrt; es fehlen höchstens die letzten 15 Sekunden.</dd>
+<dt>Historie</dt><dd>Zu jeder Fahrt kommt eine Zeile in <code>Saved/Rides/history.tsv</code> — Startzeit, Welt, Dauer, Strecke und Schnittleistung.</dd>
+</dl>
+
+<h3 id="strava">Strava</h3>
+
+<p>Die FIT-Datei aus <code>Saved/Export</code> lädst du auf strava.com unter <em>Hochladen → Datei</em> hoch.</p>
+
+
+<h2 id="einstellungen"><span class="num">12</span>Einstellungen</h2>
+
+<p>Die Einstellungen haben fünf Reiter: <strong>Profil</strong>, <strong>Garage</strong>, <strong>Trainer</strong>, <strong>Anzeige</strong> und <strong>Welt &amp; Grafik</strong>. Zwischen ihnen wechselst du mit <kbd>Tab</kbd>; erreichbar sind sie aus dem Pausenmenü und aus dem Hauptmenü.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Reiter</th><th>Was du dort einstellst</th></tr></thead>
+<tbody>
+<tr><td>Profil</td><td>Gewicht, FTP und maximale Herzfrequenz, der FTP-Test und das Konto.</td></tr>
+<tr><td>Garage</td><td>Figur, Hautton, Frisur, Haarfarbe, Brille und der Katalog aus Rahmen, Laufrädern und Farben.</td></tr>
+<tr><td>Trainer</td><td>Das Trainergerät und die Schwierigkeit, mit der Steigungen auf den Trainer wirken. Sie steht ab Werk auf 50 Prozent: Eine Steigung von acht Prozent kommt dann als vier Prozent am Trainer an. Die Watt, die du trittst, bleiben davon unberührt.</td></tr>
+<tr><td>Anzeige</td><td>HUD (eigene Seite, siehe unten), Einheiten (km oder Meilen), Sprache (Deutsch oder English), Auflösung, Renderauflösung, Bildrate, Ton, Chat, Musik und Effekte.</td></tr>
+<tr><td>Welt &amp; Grafik</td><td>Detailstufe, Tageszeit, Wetter, Jahreszeit und Lebendigkeit — wie viel Verkehr, Zuschauer und Tiere unterwegs sind.</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Die Auswahllisten der Anzeige: Auflösung in den Stufen 1280 × 720, 1600 × 900, 1920 × 1080 und 2560 × 1440; Renderauflösung 50, 67, 85 oder 100 Prozent des Fensters — die Welt wird intern kleiner gerechnet und hochskaliert, HUD und Menüs bleiben scharf. Bildrate unbegrenzt, 30, 60 oder 120. Unter <strong>Welt &amp; Grafik</strong> stehen die Detailstufen Niedrig, Mittel, Hoch, Episch und Maximum, die Tageszeit Echtzeit, Morgen, Mittag, Abend oder Nacht, das Wetter Sonne, Bewölkt, Regen oder Nebel, die Jahreszeit Automatisch, Sommer, Herbst oder Winter und die Lebendigkeit Wenig, Normal oder Viel.</p>
+
+<p>Die Seite <strong>HUD</strong> ist der wichtigste Ort für lange Fahrten. Oben wählst du den Fahrmodus — freie Fahrt, Workout, FTP-Test, Rennen oder Gruppenfahrt — und siehst dessen eigene Anzeigen. Der <strong>Hauptschalter</strong> schaltet das HUD ganz ab; ohne HUD bleibt die Landschaft, und die Einstellungen der einzelnen Anzeigen bleiben erhalten. Darunter schaltest du vierzehn Anzeigen einzeln an und aus: Leistung, Segment, Computer, 1-km-Profil, Rundenprofil, Karte und Weltname, Fahrerliste, Puls, Workout, Chat, Fahrleiste, Abzweigung, Rennen und Meldung. <strong>Zurücksetzen</strong> stellt den Standardsatz des Modus wieder her. Der <strong>HUD-Stil</strong> steht auf derselben Seite: <em>Klassik</em> ist der Standard, dazu kommen <em>Comic</em>, <em>Panorama</em> und <em>Arcade</em>.</p>
+
+<p>Die <strong>Detailstufe</strong> ist der stärkste Hebel für flüssiges Bild: Auf hoher Stufe siehst du mehr Fahrer, mehr Vegetation und feinere Schatten. Wenn es ruckelt, senke zuerst die Renderauflösung, dann die Detailstufe — und erst danach die Auflösung des Fensters.</p>
+
+<h2 id="probleme"><span class="num">13</span>Wenn etwas nicht läuft</h2>
+
+<dl class="terms">
+<dt>Kein Trainer in der Liste</dt><dd>Prüfe die Bluetooth-Berechtigung in den Systemeinstellungen — beim Start über das Startskript fragt macOS für das Terminal, in der fertigen App für Wattlands selbst. Ist der Trainer noch mit einer anderen App verbunden, trenne ihn dort. Bei einem steuerbaren Trainer lohnt ein Blick, ob er eingeschaltet und nicht im Standby ist.</dd>
+<dt>Im HUD steht „Tastatur“ statt „Trainer“</dt><dd>Das ist die Leistungsquelle: Ohne Trainer-Daten übernehmen nach drei Sekunden die Pfeiltasten. Prüfe den Leistungs-Kanal auf der Geräteseite; sobald wieder Watt vom Trainer kommen, zeigt das HUD „Trainer“ und die Pfeiltasten treten zurück.</dd>
+<dt>Keine Watt, obwohl der Trainer verbunden ist</dt><dd>Die Kachel <strong>Leistung</strong> muss ein Gerät nennen, nicht <em>Automatisch</em> oder <em>Aus</em>. Ein Leistungsmesser ohne Steuerung liefert trotzdem Watt; steht der Kanal auf einem falschen Gerät, findest du das richtige über <kbd>Enter</kbd> in der Liste.</dd>
+<dt>Steigungen kommen nicht am Trainer an</dt><dd>Drei Ursachen: Die Kachel <strong>Steuerung</strong> ist leer oder der Trainer kann keine Steigung stellen (kein FTMS) — dann bleibt nur der Widerstand aus. Oder die <strong>Trainer-Schwierigkeit</strong> steht auf 0 Prozent. Oder im Workout läuft ERG: Dort gibt das Spiel Watt vor, keine Steigung.</dd>
+<dt>Das Bild ruckelt</dt><dd>Renderauflösung senken, dann Detailstufe, dann Fensterauflösung. Der erste Start nach einem Update ist langsamer, weil Shader kompiliert werden.</dd>
+<dt>Kein Puls</dt><dd>Der Gurt braucht eine Verbindung, bevor das Spiel startet — oder er wird auf der Geräteseite nachverbunden. Ohne Gurt bleibt die Pulsanzeige leer.</dd>
+
+<dt>Eine Welt lässt sich nicht wählen</dt><dd>Welten öffnen sich mit dem Level; die Karte nennt es unter dem Namen und trägt bei gesperrten Welten ein Schloss. Die ersten neun Welten stehen als Karte, Stelvio und Sella Ronda darunter als Zeile — wählbar sind sie genauso.</dd>
+<dt>Online geht nicht</dt><dd>Ohne Konto und ohne Serverzugang bleibt das Spiel offline spielbar. Prüfe die Internetverbindung und ob das Konto noch aktiv ist; der Schalter <strong>Online fahren</strong> nennt den Zustand im Klartext.</dd>
+</dl>
+
+<p>Wo Dateien liegen, hilft beim Suchen: Bilder in <code>Saved/Screenshots</code>, Fahrten in <code>Saved/Rides</code>, das Profil in <code>Saved/Config</code>, die Protokolle in <code>Saved/Logs</code>. In der fertigen App liegen dieselben Ordner im Container aus Kapitel 2.</p>
+
+<h2 id="ueber"><span class="num">14</span>Über dieses Handbuch</h2>
+
+<p>Dieses Handbuch beschreibt Fassung 1.2, Stand 28. November 2026. Das Handbuch liegt auf Deutsch und Englisch vor. Das Entwicklerhandbuch ist ein eigenes Buch und beschreibt, wie das Spiel gebaut ist.</p>
+
+<p>Die Welten und Modelle sind selbst gebaut oder stammen aus freien Quellen (CC0, teils CC BY 4.0 mit Namensnennung); Straßendecals und Wiesenpflanzen kommen von Fab und liegen nur im Spiel, nie als Rohdatei daneben. Die vollständige Liste mit Quellen und Lizenzen steht in <code>CREDITS.md</code> neben dem Spiel.</p>
+
+</main>
+</div>
+
+<footer class="bookfoot">
+  <span>Wattlands 1.2 · Benutzerhandbuch</span>
+  <span>Stand 28. November 2026</span>
+</footer>
+</div>
+
+<div data-lang="en" hidden>
+<div class="frame">
+
+<nav class="toc" aria-label="Contents">
+  <p class="toc-title">Contents</p>
+  <ol>
+    <li><a href="#en-welcome">Welcome</a></li>
+    <li><a href="#en-install">Installation</a>
+      <ol>
+        <li><a href="#en-requirements">Requirements</a></li>
+        <li><a href="#en-first-start">The first start</a></li>
+      </ol>
+    </li>
+    <li><a href="#en-devices">Connecting devices</a></li>
+    <li><a href="#en-riding">Riding</a>
+      <ol>
+        <li><a href="#en-power">Power, gears, modes</a></li>
+        <li><a href="#en-road">On the road</a></li>
+        <li><a href="#en-controls">Controls</a></li>
+        <li><a href="#en-camera">Camera and photo</a></li>
+      </ol>
+    </li>
+    <li><a href="#en-worlds">Worlds</a></li>
+    <li><a href="#en-routes">Routes and segments</a></li>
+    <li><a href="#en-training">Training</a></li>
+    <li><a href="#en-racing">Races and group rides</a></li>
+    <li><a href="#en-online">Riding online</a></li>
+    <li><a href="#en-progress">Progress and garage</a></li>
+    <li><a href="#en-rides">Rides, FIT and Strava</a></li>
+    <li><a href="#en-settings">Settings</a></li>
+    <li><a href="#en-trouble">When something is wrong</a></li>
+    <li><a href="#en-about">About this handbook</a></li>
+  </ol>
+</nav>
+
+<main id="en-content">
+<h1>Wattlands</h1>
+<p class="subtitle">An indoor cycling game for trainers and power meters. This handbook takes you from the first start to your own lap around the Pordoi.</p>
+
+<h2 id="en-welcome"><span class="num">01</span>Welcome</h2>
+
+<p class="lead">Wattlands is a cycling game for indoors. On your own bike and a trainer, or with a power meter, you ride through eleven worlds — from the big city over alpine passes to a space station. You can ride freely, work through structured workouts, test your FTP, race a field of bots, or ride online with others.</p>
+
+<p>Everything you see during a ride is rendered in real time. Gradients reach the trainer, drafting and corners affect your speed, and the road counts every bend — the Sella Ronda alone is 12,463 road edges across 50 kilometres around the Four Passes.</p>
+
+<figure>
+  <img src="img/fahrt.jpg" alt="Riding the Sella Ronda: HUD with power, cadence, heart rate, distance, a 6.1 percent gradient and the map of the loop" width="1400" height="788">
+  <figcaption>On the Sella Ronda, shortly before Corvara. Power and heart rate on the left, the map of the loop below, the gradient on the right.</figcaption>
+</figure>
+
+<h2 id="en-install"><span class="num">02</span>Installation</h2>
+
+<h3 id="en-requirements">Requirements</h3>
+
+<dl class="terms">
+<dt>Computer</dt><dd>A Mac with Apple Silicon or an Intel processor and a graphics chip that supports Metal. Version 1.2 ships for macOS.</dd>
+<dt>Space</dt><dd>About 2.5 GB installed; the archive is 2.1 GB.</dd>
+<dt>Trainer</dt><dd>A trainer or power meter with Bluetooth. Controllable trainers (FTMS) follow gradient and ERG targets; a plain power meter works as well, and you then ride by feel.</dd>
+<dt>Heart rate</dt><dd>Optionally a chest strap. Without one the heart rate display stays empty and the ride runs all the same.</dd>
+<dt>Network</dt><dd>Only for riding online. Everything else runs without a connection.</dd>
+</dl>
+
+<h3 id="en-first-start">The first start</h3>
+
+<ol>
+  <li>Unzip the archive and move the extracted folder to a place where it may stay. It contains <strong>Wattlands.app</strong>, <strong>Wattlands-start.command</strong> and the bridge for the trainer.</li>
+  <li>Start the game through <strong>Wattlands-start.command</strong>. The script looks after the connection to the trainer first and then opens the game; if the Python environment is missing, the game connects over Bluetooth itself. On first launch macOS asks for Bluetooth permission — without it the game finds no trainer.</li>
+  <li>If macOS says on the first start that the app is from an unidentified developer: right-click <strong>Wattlands.app</strong> in the Finder and choose <strong>Open</strong>. The app is not notarised by Apple; from the second start it opens normally. To lift the block beforehand, remove it in the terminal with <code>xattr -dr com.apple.quarantine Wattlands.app</code>.</li>
+  <li>The game opens a start screen with four steps: <strong>Devices</strong>, <strong>Mode</strong>, <strong>World</strong>, <strong>Route</strong>.</li>
+  <li>Connect your devices in the first step. If you only want to look around, start in test mode — you then ride at a fixed power.</li>
+  <li>Pick mode, world and route, and off you go.</li>
+</ol>
+
+<div class="note">
+<span class="label">Good to know</span>
+<p>The profile lives in the game's own settings, not in an account. Weight, FTP and maximum heart rate decide how the game rates your power; enter them on the first start. Riding online needs an account on the Wattlands server on top of that.</p>
+</div>
+
+<div class="note limit">
+<span class="label">Where the files live</span>
+<p>The finished app runs in the macOS sandbox. Profile, rides and logs therefore do not sit in the program folder but under <code>~/Library/Containers/de.wattlands.Wattlands/Data/Library/</code>: profile and rides under <code>Application Support/Epic/Wattlands/Saved</code>, the logs under <code>Logs/Wattlands</code>. Starting the game from the source in the editor gives a second, separate profile in the project's <code>Saved</code> folder.</p>
+</div>
+
+<h2 id="en-devices"><span class="num">03</span>Connecting devices</h2>
+
+<p>The device page is called “All set?”. It shows four tiles — <strong>Power</strong>, <strong>Cadence</strong>, <strong>Heart rate</strong> and <strong>Control</strong> — and the devices found below them. What is connected is named in the tile; what is missing can be searched for there.</p>
+
+<figure>
+  <img src="img/geraete.jpg" alt="Device page with the tiles Power, Cadence, Heart rate and Control" width="1400" height="788">
+  <figcaption>The device page. The four tiles on top, the devices in range below.</figcaption>
+</figure>
+
+<dl class="terms">
+<dt>Power</dt><dd>Your trainer or power meter. Without this device there is no wattage and therefore no riding.</dd>
+<dt>Cadence</dt><dd>Usually comes from the trainer itself. A separate sensor is recognised as well; without one the game takes the cadence of the power source.</dd>
+<dt>Heart rate</dt><dd>A chest strap or an optical sensor.</dd>
+<dt>Control</dt><dd>The controllable trainer. It receives gradient and, in a workout, the target watts. <em>Calibrate</em> and <em>Status</em> sit below it.</dd>
+</dl>
+
+<p>Every channel is set to <strong>Automatic</strong>, to <strong>Off</strong> or to a particular device. <kbd>←</kbd> and <kbd>→</kbd> step through the choices; <kbd>Enter</kbd> opens the list of devices in range, and <kbd>Enter</kbd> on a device selects it and switches autoconnect on. <kbd>Space</kbd> toggles the autoconnect of the selected device, <kbd>D</kbd> disconnects it. The profile remembers choice and autoconnect; on the next start the device connects by itself. Connected channels turn green, and behind “Automatic” stands the device that is currently delivering — for example <em>Automatic · KICKR CORE</em>.</p>
+
+<p>The Bluetooth state sits at the very bottom: <em>ready</em>, <em>Bluetooth off</em>, <em>Bluetooth not allowed</em> or <em>Bluetooth unavailable</em>. If a trainer is already connected to another app it will not show itself here — disconnect it there first. A power meter on the same bike does not disturb the trainer; you connect what you pick on the device page.</p>
+
+<h4>Calibrating</h4>
+
+<p>A controllable trainer can be calibrated. <kbd>Enter</kbd> on <em>Calibrate</em> starts the spindown: pedal briskly to about 30 km/h and then let the bike coast. The game reports <em>running</em>, <em>done</em> or <em>failed or not supported</em>. A plain power meter cannot be calibrated, and neither can a trainer over ANT+.</p>
+
+<h4>Riding without a trainer</h4>
+
+<p>For a quick lap without hardware the keyboard simulates the power: <kbd>↑</kbd> and <kbd>↓</kbd>, on a gamepad the D-pad. If no trainer data arrives for three seconds it takes over by itself; the source in the HUD then reads <em>Keyboard</em> instead of <em>Trainer</em>.</p>
+
+<p>The <strong>Trainer</strong> tab of the settings also holds the <strong>difficulty</strong>. It softens or strengthens how gradients act on the trainer; at 100 percent a pass rides exactly as it is in the profile.</p>
+
+<h2 id="en-riding"><span class="num">04</span>Riding</h2>
+
+<h3 id="en-power">Power, gears, modes</h3>
+
+<p>Your power comes from the device. The game turns it into speed, air resistance, rolling resistance and gradient — slower uphill, faster in the draft. Two operating modes decide who sets the watts:</p>
+
+<dl class="terms">
+<dt>SIM</dt><dd>You ride the route. The trainer sets the gradient, and you set the power with your legs and the gears.</dd>
+<dt>ERG</dt><dd>The trainer holds the target watts regardless of cadence and gear. That is how workouts and the FTP test run.</dd>
+</dl>
+
+<p><kbd>E</kbd> switches between the two. In a free ride SIM is the rule; in a workout ERG takes over. The gears sit on <kbd>Page&nbsp;Up</kbd> and <kbd>Page&nbsp;Down</kbd>, on a gamepad on the shoulder buttons. A gear change is not a shift in the drivetrain but a finer step for the trainer.</p>
+
+<h3 id="en-road">On the road</h3>
+
+<p>The road is not yours alone. Pacer groups at 2.0, 3.0 and 4.0 watts per kilogram always ride along, together with traffic, spectators and animals. Four things change your speed more than you would think:</p>
+
+<ul>
+  <li><strong>Draft.</strong> Behind another rider the air resistance drops by up to 30 percent; the further back you fall and the further to the side you sit, the less of it remains. The display tells you when you are in the draft.</li>
+  <li><strong>Corners.</strong> In tight bends your cornering speed is limited; too fast means you slow down and lose the line.</li>
+  <li><strong>Surface.</strong> Asphalt, cobbles, gravel, sand, snow and ice each have their own rolling resistance and grip. In the ice world, snow and ice lie on fixed stretches.</li>
+  <li><strong>Descents.</strong> From about minus three percent pedalling hardly helps any more. Whoever stops pedalling downhill still rolls — but slower than the group.</li>
+</ul>
+
+<p><kbd>←</kbd> and <kbd>→</kbd> change your lane, on a gamepad with the left stick; before a junction only the direction towards the junction takes it, the other stays on the route. Braking is on <kbd>Shift</kbd> or the left trigger, at five metres per second squared — downhill too. <kbd>N</kbd> skips the running section of a workout.</p>
+
+<p><strong>Steering yourself.</strong> Normally the game steers for you. With “Steering: By hand” in the pause menu or the settings, the arrow keys or the left stick turn the handlebar: the bike holds its direction until you steer, and without input it runs wide in a bend; every touch of the edge costs speed. Brake before hairpins yourself (Shift or L2): come in too fast and you run wide. At junctions your position decides: turn right from the right edge, left from left of the centre line, otherwise you stay on the route. You can turn around anywhere, slowly (below about 13 km/h) and at full lock.</p>
+
+<h4>Power-ups</h4>
+
+<p>Every lap carries four coloured arches, at 20, 40, 60 and 80 percent. Which type sits in an arch is fixed per world. You carry only one at a time; while your supply is full you pass further arches by. <kbd>Space</kbd> uses it:</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Power-up</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td>Spring</td><td>For 20 seconds your weight counts at 80 percent only.</td></tr>
+<tr><td>Aero helmet</td><td>For 20 seconds a quarter less air resistance.</td></tr>
+<tr><td>Draft boost</td><td>For 30 seconds 40 percent less air resistance.</td></tr>
+<tr><td>Invisibility</td><td>For 10 seconds the others do not see you.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="en-controls">Controls</h3>
+
+<div class="tablewrap">
+<table>
+<caption>Every key of the ride. The second column is the gamepad.</caption>
+<thead><tr><th>Key</th><th>Gamepad</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>D-pad</td><td>raise / lower the power; in a workout with a trainer instead the workout base by one percent each (up to ±10)</td></tr>
+<tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>left stick</td><td>change lane; before a junction the direction towards the junction takes it</td></tr>
+<tr><td><kbd>Page&nbsp;Up</kbd> / <kbd>Page&nbsp;Down</kbd></td><td>R1 / L1</td><td>gear 1 to 12, only with a trainer</td></tr>
+<tr><td><kbd>Shift</kbd></td><td>L2</td><td>brake</td></tr>
+<tr><td><kbd>E</kbd></td><td></td><td>switch between ERG and SIM</td></tr>
+<tr><td><kbd>Space</kbd></td><td>X</td><td>use a power-up</td></tr>
+<tr><td><kbd>1</kbd>–<kbd>7</kbd></td><td></td><td>camera: behind, close, head, side, front, bird, drone</td></tr>
+<tr><td><kbd>8</kbd></td><td>Y</td><td>automatic camera, changing every minute</td></tr>
+<tr><td><kbd>M</kbd>, right-click</td><td>Start</td><td>open and close the pause menu</td></tr>
+<tr><td><kbd>O</kbd></td><td></td><td>open and close the settings</td></tr>
+<tr><td><kbd>P</kbd></td><td></td><td>photo mode; <kbd>P</kbd> or <kbd>Esc</kbd> leads back</td></tr>
+<tr><td><kbd>Enter</kbd></td><td></td><td>confirm; send in the chat; save the image in photo mode</td></tr>
+<tr><td><kbd>U</kbd></td><td></td><td>report the latest line of another rider</td></tr>
+<tr><td><kbd>N</kbd></td><td></td><td>skip the running workout section</td></tr>
+<tr><td><kbd>R</kbd> <kbd>G</kbd> <kbd>B</kbd> <kbd>V</kbd></td><td></td><td>thumbs up, wave, elbow, victory — three seconds each</td></tr>
+<tr><td><kbd>T</kbd> / <kbd>X</kbd></td><td></td><td>drink / shake out an arm</td></tr>
+<tr><td><kbd>L</kbd></td><td></td><td>change the grip; holds for three minutes against the automatic</td></tr>
+<tr><td><kbd>H</kbd></td><td></td><td>show and hide the key overview</td></tr>
+<tr><td><kbd>Esc</kbd></td><td></td><td>back and close</td></tr>
+<tr><td><kbd>F1</kbd>–<kbd>F9</kbd></td><td></td><td>the first nine worlds, from Jungle to Villages; locked worlds name their level. On the Mac with <kbd>Fn</kbd></td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="en-camera">Camera and photo</h3>
+
+<p>Seven views are ready — <em>behind</em>, <em>close</em>, <em>head</em>, <em>side</em>, <em>front</em>, <em>bird</em> and <em>drone</em> — plus the automatic camera, which changes its perspective every minute. In the head view the game hides your own body so that nothing blocks the view.</p>
+
+<p><kbd>P</kbd> starts photo mode. The world stops, the HUD disappears, and you fly the camera freely: mouse to look, <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move, <kbd>Q</kbd> and <kbd>E</kbd> to rise and sink, <kbd>Shift</kbd> three times as fast. The aperture sits at 0.8 and keeps the rider sharp. <kbd>Enter</kbd> saves the image without the HUD to <code>Saved/Screenshots</code>.</p>
+
+<h4>Ride bar and mouse</h4>
+
+<p>The ride bar sits at the bottom left: <em>Camera</em> as a fold-out over the seven views, the gear on <em>−</em> and <em>+</em>, <em>ERG</em> or <em>SIM</em>, <em>Photo</em>, <em>Gestures</em> with all seven gestures, the name of the current grip, <em>Keys</em> and <em>Pause</em>. Holding a button repeats the action, and a button that would do nothing right now is greyed out. The pointer disappears after three seconds without movement and returns with the first movement; the ride keeps running meanwhile.</p>
+
+<h2 id="en-worlds"><span class="num">05</span>Worlds</h2>
+
+<p>Eleven worlds are built in. Each opens at a level; the first one is rideable from level 1. The first nine worlds appear as cards, Stelvio and Sella Ronda below them as rows; locked worlds carry a lock and name the level at which they open.</p>
+
+<figure>
+  <img src="img/welten.jpg" alt="World picker: nine world cards in a grid, with Stelvio and Sella Ronda as list rows below" width="1400" height="788">
+  <figcaption>The world picker. Nine worlds appear as cards, further ones as a row below.</figcaption>
+</figure>
+
+<div class="tablewrap">
+<table>
+<caption>The eleven worlds, the level at which they open, and their loop.</caption>
+<thead><tr><th>World</th><th class="num">from level</th><th class="num">Loop</th><th class="num">Climbing</th><th>What makes it</th></tr></thead>
+<tbody>
+<tr><td>Jungle</td><td class="num">1</td><td class="num">8 km</td><td class="num">70 m</td><td>Rainforest under a dense canopy, a river with a waterfall, a stone bridge, a temple ruin, an 80-metre tunnel, three gravel bypaths.</td></tr>
+<tr><td>City</td><td class="num">3</td><td class="num">30 km</td><td class="num">—</td><td>A race track through the canyons of houses, cross streets, six bypaths, spectators and plenty of traffic.</td></tr>
+<tr><td>Alps</td><td class="num">6</td><td class="num">—</td><td class="num">960 m</td><td>A pass road at eight percent, then the descent on the mirrored side; conifers and spectators from six percent up.</td></tr>
+<tr><td>Coast</td><td class="num">9</td><td class="num">11.3 km</td><td class="num">—</td><td>A Mediterranean road over the cliffs, beach, limestone and gulls; three bypaths, one of them a loop.</td></tr>
+<tr><td>Desert</td><td class="num">12</td><td class="num">12 km</td><td class="num">45 m</td><td>Sahara with dunes and sandstone slabs, a wadi sprint, a mesa climb, camel caravans and lizards.</td></tr>
+<tr><td>Ice</td><td class="num">15</td><td class="num">16 km</td><td class="num">35 m</td><td>A frozen lake, glacier tongues, conifers; snow and ice lie on fixed stretches.</td></tr>
+<tr><td>Neon</td><td class="num">18</td><td class="num">18 km</td><td class="num">12 m</td><td>A night city of illuminated signs and light arches, a violet sky and stars.</td></tr>
+<tr><td>Station</td><td class="num">21</td><td class="num">8 km</td><td class="num">flat</td><td>A ring of deck plates with a glass floor, a rideable ramp tower, reactors and a hangar; no season, no weather.</td></tr>
+<tr><td>Villages</td><td class="num">24</td><td class="num">12 km</td><td class="num">55 m</td><td>Fields and hedges, three village loops with rings of their own, street lamps; leaves in autumn, snow in winter.</td></tr>
+<tr><td>Stelvio</td><td class="num">27</td><td class="num">51.2 km</td><td class="num">1,841 m</td><td>From Prad at 910 metres to the pass at 2,751 metres and back down the same road; 48 hairpins between kilometres 8.6 and 24.9.</td></tr>
+<tr><td>Sella Ronda</td><td class="num">30</td><td class="num">50.0 km</td><td class="num">1,613 m</td><td>Four passes as one loop — Sella, Gardena, Campolongo and Pordoi — between 1,517 and 2,204 metres, with 92 hairpins.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="note limit">
+<span class="label">Sella Ronda</span>
+<p>The loop is the closed circuit from the fork near Canazei. The source — a Strava recording — rides the approach from Mazzin up to that fork twice; a closed loop cannot carry the same road twice, so it is left out here. The figure in the table is the length of the loop as measured in the game.</p>
+</div>
+
+<h2 id="en-routes"><span class="num">06</span>Routes and segments</h2>
+
+<p>Every world brings routes of its own. You pick them on the <strong>Route</strong> page; each shows length and climbing, a <em>✓</em> marks the ones already ridden, and <em>active</em> marks the route you are on.</p>
+
+<dl class="terms">
+<dt>Loop</dt><dd>Every world has one. If it is longer than 25 kilometres, the <em>Grand Loop</em> joins it — the same route ridden twice; in the city that is more than 60 kilometres.</dd>
+<dt>Bypaths</dt><dd>Every side road becomes a route of its own, a loop or a point-to-point target. Where two roads meet, that makes a circuit; neighbouring roads are joined into a tour.</dd>
+<dt>Explore</dt><dd>Only in worlds with bypaths: all roads in one ride, without the approach.</dd>
+</dl>
+
+<p>On multi-lap routes the HUD reports <em>Lap 1/2</em> after every lap. Only the last lap counts as ridden and sets a best time across all laps.</p>
+
+<h3>Segments</h3>
+
+<p>Every world has a sprint, a climb and the whole loop as segments with timing of their own. Start and finish are marked as an arch in the segment's colour — green for the sprint, red for the climb, orange for the lap. The HUD at the top left shows name, running time, best time and the gap to best-time pace: green when you are faster, red when slower. Sprint and climb are drawn in colour on the map.</p>
+
+<p>Whoever sets a segment best in this session wears it visibly: green after a sprint, white with red polka dots after a climb, orange after a lap. Every world starts with its own session. The best times themselves stay stored beyond the session, as do your best average powers over 5 seconds and over 1, 5 and 20 minutes.</p>
+
+<p>Times are measured on the loop and the Grand Loop. Whoever leaves the loop loses the running sprint or climb time — a junction in the middle of a segment costs the attempt, not the best time.</p>
+
+<div class="note">
+<span class="label">Sella Ronda</span>
+<p>The loop follows the Strava recording of the Four Passes. It measures 49.82 kilometres and 1,613 metres along the point list; the built road is 50.0 kilometres and 1,613 metres, 0.3 percent longer, because corners run round. The display follows the built road.</p>
+</div>
+
+<h2 id="en-training"><span class="num">07</span>Training</h2>
+
+<h3>Workouts</h3>
+
+<p>The library holds 111 structured sessions in the <code>.zwo</code> file, the open format from the Zwift world. They are sorted into nine categories: FTP Build, Sweet Spot, Threshold, VO2max, Sprint, Endurance, Recovery, Climbs and Race Prep. Every row names the name, the duration and the average share of your FTP; as soon as you start typing, the list filters by name, category, duration and content.</p>
+
+<p>A session consists of blocks with target watts, expressed as a share of FTP — 0.75 means 75 percent. In ERG mode the trainer holds the target, and the HUD shows the running block, the target watts in the colour of their zone, any cadence target, the remaining time and the next target. If your power deviates, the display changes colour: green up to five percent, yellow up to fifteen, red above that.</p>
+
+<p>With the arrow keys <kbd>↑</kbd> and <kbd>↓</kbd> you shift the base in a workout by one percent each, at most ten percent up or down — handy when a day runs stronger or weaker than planned. <kbd>N</kbd> skips the running block. Three seconds before every change a beep sounds, at the change the middle of the screen shows <em>Go</em> or <em>Rest</em> for two seconds, and at the end <em>Workout finished</em> shows the experience credited; afterwards you ride on freely.</p>
+
+<p>Your own sessions go into the <code>Workouts</code> folder as a <code>.zwo</code> file — a name and at least one block are required. If a tag is missing, the session appears under <em>Others</em>. Workouts exported from another training app work the same way as long as they follow the format.</p>
+
+<h3>Training plan</h3>
+
+<p>Below the library sits the row <em>Next session</em>. It leads you through a plan of four weeks with three sessions each, alternating between sweet spot, VO2max and recovery and starting over afterwards. It counts finished workouts, not calendar days; an FTP test or a measurement ride does not interrupt the plan.</p>
+
+<h3>FTP test</h3>
+
+<p>Two tests are available, both reached through the profile row <em>FTP test</em>. In the <strong>ramp test</strong> you start at 100 watts and every minute adds 20 watts, up to 500 watts; FTP is 75 percent of your best minute. The <strong>20-minute test</strong> asks for 20 minutes as evenly as possible; 95 percent of the average is taken. The result is rounded, clamped to 50 to 600 watts and written to the profile — with a message naming the old and the new value. During the test ERG is off; you ride by feel.</p>
+
+<h3>Zones</h3>
+
+<div class="tablewrap">
+<table>
+<caption>Power and heart rate zones in percent of FTP and of maximum heart rate.</caption>
+<thead><tr><th>Zone</th><th class="num">Power</th><th class="num">Heart rate</th><th>How it feels</th></tr></thead>
+<tbody>
+<tr><td>Z1</td><td class="num">below 60 %</td><td class="num">below 60 %</td><td>easy, you can talk</td></tr>
+<tr><td>Z2</td><td class="num">60–75 %</td><td class="num">60–69 %</td><td>calm and even, the base</td></tr>
+<tr><td>Z3</td><td class="num">76–89 %</td><td class="num">70–79 %</td><td>brisk, sentences get shorter</td></tr>
+<tr><td>Z4</td><td class="num">90–104 %</td><td class="num">80–89 %</td><td>threshold, stubborn but doable</td></tr>
+<tr><td>Z5</td><td class="num">105–118 %</td><td class="num">from 90 %</td><td>VO2max, minutes only</td></tr>
+<tr><td>Z6</td><td class="num">from 119 %</td><td class="num">—</td><td>sprint, seconds</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>In the pause menu the row <em>Zones</em> shows how long you have ridden in each zone since the start.</p>
+
+
+<h2 id="en-racing"><span class="num">08</span>Races and group rides</h2>
+
+<p>In a <strong>race</strong> you ride one lap against a field of bots. Before the start you set how many opponents ride — between one and twenty — and how strong they are, from 2.7 to 3.9 watts per kilogram. After a five-second countdown it starts: the field rides tactically, attacks every twenty to thirty-five seconds for eight seconds at 120 percent, and winds up to 145 percent over the last 300 metres. The result list orders by time, and on equal time by finishing order. To ride at the front you have to read the draft and wait for the sprint.</p>
+
+<p><strong>Group rides</strong> have a group leader who rides at 2.5 watts per kilogram and waits for riders dropping back: if you fall more than 40 metres behind, he eases off until you are within 15 metres again. Three fellow riders orient themselves to your pace. That is the calm way to get to know a new world — the group stays together, you can rest at the back and still see the route.</p>
+
+<p>Outside races and group rides the pacer groups at 2.0, 3.0 and 4.0 watts per kilogram ride along, so there is always a group that matches your pace.</p>
+
+<h2 id="en-online"><span class="num">09</span>Riding online</h2>
+
+<p>The game itself is free. Riding on the Wattlands server needs an account that is unlocked for server access — through a subscription or an activation. You create it in the game under <strong>Profile → Account</strong>; its rows are <em>Email</em>, <em>Password</em>, <em>Sign in</em>, <em>Register</em>, <em>Subscribe</em> and <em>Back</em>. Without an account everything else stays playable: free rides, workouts, races against bots.</p>
+
+<dl class="terms">
+<dt>Signing in</dt><dd>Email address and a password of at least eight characters. Once signed in, the machine stays signed in for 30 days.</dd>
+<dt>Who sees you</dt><dd>Riders within 50 kilometres, at most 40 at a time. Anything outside that is not transmitted.</dd>
+<dt>Chat</dt><dd><kbd>Enter</kbd> opens the line, <kbd>Enter</kbd> sends, <kbd>Esc</kbd> discards. At most 140 characters. With <kbd>U</kbd> you report the latest line of another rider. Chat can be switched off on the Display tab.</dd>
+<dt>Racing online</dt><dd>Online races run the same way; the server sets start time and order, and the sign-in is the same.</dd>
+</dl>
+
+<p>The <strong>Ride online</strong> switch in the main menu names its state in plain words: <em>not signed in</em>, <em>no connection</em>, <em>off</em> or <em>on · 3 in sight · 42 ms</em>. It stays stored and applies again on the next start.</p>
+
+<p>The server checks what the game reports and recomputes the speed from surface and gradient. Anyone reporting consistently faster than the road allows stands out — and the connection is dropped. That is not mistrust of you; it is the reason a leaderboard is worth anything at all.</p>
+
+<h2 id="en-progress"><span class="num">10</span>Progress and garage</h2>
+
+<p>Every ride earns <strong>experience</strong>: 20 points per kilometre and 10 per workout minute. The first to the second level needs 200 points, each level after that 20 more; level 100 is the last, and reaching it takes 116,820 points in total. The worlds open along that way.</p>
+
+<p><strong>Watt points</strong> come from riding; they are the garage's currency. You get 10 points per kilometre plus 20 times your power as a percentage of FTP, and one point per metre climbed. In the garage you first change the figure: skin tone, hairstyle, hair colour and glasses. Below that sits the catalog of frames, wheels and colours — frames and wheels carry their weight and their air resistance in percent, and both are felt uphill and on the flat respectively. You buy what you can afford and ride what you own.</p>
+
+<p><strong>Badges</strong> collect along the way: 100 and 1,000 kilometres in total, the first climb, ten climbs as “mountain goat”, all routes of one world and one of its own for every route. For sprint, climb and lap bests there are the jerseys from the chapter on segments on top of that. Your collection sits in the profile.</p>
+
+<h2 id="en-rides"><span class="num">11</span>Rides, FIT and Strava</h2>
+
+<p>Every ride is recorded: one point per second with power, heart rate, cadence, speed, elevation and position. Under <strong>Rides</strong> you see the history and the volume of the last seven days, the last thirty days and all time.</p>
+
+<h3>What lands on disk</h3>
+
+<dl class="terms">
+<dt>JSON</dt><dd>At the end of a ride — also on a world change — the game writes the ride as <code>Saved/Rides/&lt;Map&gt;-&lt;Start&gt;.json</code>.</dd>
+<dt>FIT</dt><dd>Next to it the same ride becomes a <code>.fit</code>: the format Garmin Connect, Strava and intervals.icu read. It is marked as a virtual ride (<code>sub_sport</code> 58, “Virtual Ride” at Strava), names “Wattlands” as the device and deliberately carries no position — otherwise Strava would draw a made-up map.</dd>
+<dt>Export</dt><dd>The same file also lands under <code>Saved/Export</code>. TrainingPeaks or intervals.icu can watch that folder directly, without the app needing access to <code>Saved/Rides</code>.</dd>
+<dt>Crash</dt><dd>Every 15 seconds the game saves the state to a <code>.part</code> file. If it crashes, the next start takes that state as a normal ride; at most the last 15 seconds are missing.</dd>
+<dt>History</dt><dd>Every ride adds a line to <code>Saved/Rides/history.tsv</code> — start time, world, duration, distance and average power.</dd>
+</dl>
+
+<h3>Strava</h3>
+
+<p>Upload the FIT file from <code>Saved/Export</code> on strava.com under <em>Upload → File</em>.</p>
+
+
+<h2 id="en-settings"><span class="num">12</span>Settings</h2>
+
+<p>The settings have five tabs: <strong>Profile</strong>, <strong>Garage</strong>, <strong>Trainer</strong>, <strong>Display</strong> and <strong>World &amp; Graphics</strong>. You switch between them with <kbd>Tab</kbd>; they are reachable from the pause menu and from the main menu.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Tab</th><th>What you set there</th></tr></thead>
+<tbody>
+<tr><td>Profile</td><td>Weight, FTP and maximum heart rate, the FTP test and the account.</td></tr>
+<tr><td>Garage</td><td>Figure, skin tone, hairstyle, hair colour, glasses and the catalog of frames, wheels and colours.</td></tr>
+<tr><td>Trainer</td><td>The trainer device and the difficulty with which gradients act on the trainer. It ships at 50 percent: a gradient of eight percent then reaches the trainer as four percent. The watts you push stay untouched by it.</td></tr>
+<tr><td>Display</td><td>HUD (a page of its own, see below), units (km or miles), language (German or English), resolution, render resolution, frame rate, sound, chat, music and effects.</td></tr>
+<tr><td>World &amp; Graphics</td><td>Detail level, time of day, weather, season and liveliness — how much traffic, spectators and animals are about.</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>The display's choice lists: resolution in the steps 1280 × 720, 1600 × 900, 1920 × 1080 and 2560 × 1440; render resolution 50, 67, 85 or 100 percent of the window — the world is rendered smaller internally and scaled up, while HUD and menus stay sharp. Frame rate unlimited, 30, 60 or 120. Under <strong>World &amp; Graphics</strong> sit the detail levels Low, Medium, High, Epic and Maximum, the time of day real time, morning, noon, evening or night, the weather sun, cloudy, rain or fog, the season automatic, summer, autumn or winter, and liveliness little, normal or lots.</p>
+
+<p>The <strong>HUD</strong> page is the most important place for long rides. At the top you pick the ride mode — free ride, workout, FTP test, race or group ride — and see its own readouts. The <strong>master switch</strong> turns the HUD off entirely; without a HUD the landscape remains, and the settings of the individual readouts are kept. Below, you switch fourteen readouts on and off one by one: power, segment, computer, 1-km profile, lap profile, map and world name, rider list, heart rate, workout, chat, ride bar, junction, race and messages. <strong>Reset</strong> restores the mode's standard set. The <strong>HUD style</strong> sits on the same page: <em>Classic</em> is the default, joined by <em>Comic</em>, <em>Panorama</em> and <em>Arcade</em>.</p>
+
+<p>The <strong>detail level</strong> is the strongest lever for a smooth picture: at a high level you see more riders, more vegetation and finer shadows. If it stutters, lower the render resolution first, then the detail level — and only after that the window resolution.</p>
+
+<h2 id="en-trouble"><span class="num">13</span>When something is wrong</h2>
+
+<dl class="terms">
+<dt>No trainer in the list</dt><dd>Check the Bluetooth permission in System Settings — on a start through the start script macOS asks for Terminal, in the finished app for Wattlands itself. If the trainer is still connected to another app, disconnect it there. With a controllable trainer it is worth checking whether it is switched on and not in standby.</dd>
+<dt>The HUD says “Keyboard” instead of “Trainer”</dt><dd>That is the power source: without trainer data the arrow keys take over after three seconds. Check the power channel on the device page; as soon as watts come from the trainer again, the HUD shows “Trainer” and the arrow keys step back.</dd>
+<dt>No watts although the trainer is connected</dt><dd>The <strong>Power</strong> tile must name a device, not <em>Automatic</em> or <em>Off</em>. A power meter without control still delivers watts; if the channel points at the wrong device, <kbd>Enter</kbd> in the list finds the right one.</dd>
+<dt>Gradients do not reach the trainer</dt><dd>Three causes: the <strong>Control</strong> tile is empty or the trainer cannot set a gradient (no FTMS) — then only the resistance is missing. Or the <strong>trainer difficulty</strong> stands at 0 percent. Or a workout is running in ERG: there the game sets watts, not gradient.</dd>
+<dt>The picture stutters</dt><dd>Lower the render resolution, then the detail level, then the window resolution. The first start after an update is slower because shaders are compiling.</dd>
+<dt>No heart rate</dt><dd>The strap needs a connection before the game starts — or it is connected afterwards on the device page. Without a strap the heart rate display stays empty.</dd>
+<dt>A world cannot be selected</dt><dd>Worlds open with your level; the card names it under the name and carries a lock on locked worlds. The first nine worlds appear as cards, Stelvio and Sella Ronda below them as rows — they are just as selectable.</dd>
+<dt>Online does not work</dt><dd>Without an account and without server access the game stays playable offline. Check the internet connection and whether the account is still active; the <strong>Ride online</strong> switch names its state in plain words.</dd>
+</dl>
+
+<p>Where files live, for when you go looking: images in <code>Saved/Screenshots</code>, rides in <code>Saved/Rides</code>, the profile in <code>Saved/Config</code>, the logs in <code>Saved/Logs</code>. In the finished app the same folders sit in the container from chapter 2.</p>
+
+<h2 id="en-about"><span class="num">14</span>About this handbook</h2>
+
+<p>This handbook describes version 1.2, as of 28 November 2026. The handbook is available in German and English. The developer handbook is a separate book and describes how the game is built.</p>
+
+<p>The worlds and models are made in-house or come from free sources (CC0, some CC BY 4.0 with attribution); road decals and meadow plants are from Fab and exist only in the game, never as raw files next to it. The full list with sources and licenses sits in <code>CREDITS.md</code> next to the game.</p>
+
+
+</main>
+</div>
+
+<footer class="bookfoot">
+  <span>Wattlands 1.2 · User Handbook</span>
+  <span>As of 28 November 2026</span>
+</footer>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var buttons = Array.prototype.slice.call(document.querySelectorAll(".langswitch button"));
+  var titles = { de: "Wattlands Benutzerhandbuch", en: "Wattlands User Handbook" };
+  function setLang(lang) {
+    root.lang = lang;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-lang]:not(button)"), function (el) {
+      if (el.getAttribute("data-lang") === lang) { el.removeAttribute("hidden"); }
+      else { el.setAttribute("hidden", ""); }
+    });
+    buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === lang)); });
+    document.title = titles[lang] || titles.de;
+    try { localStorage.setItem("wl-handbuch-lang", lang); } catch (e) {}
+  }
+  buttons.forEach(function (b) {
+    b.addEventListener("click", function () { setLang(b.getAttribute("data-lang")); });
+  });
+  var saved = null;
+  try { saved = localStorage.getItem("wl-handbuch-lang"); } catch (e) {}
+  if (saved !== "de" && saved !== "en") {
+    saved = (navigator.language || "de").slice(0, 2) === "en" ? "en" : "de";
+  }
+  setLang(saved);
+
+  var links = Array.prototype.slice.call(document.querySelectorAll("nav.toc a"));
+  var byId = {};
+  links.forEach(function (a) { byId[a.getAttribute("href").slice(1)] = a; });
+  if ("IntersectionObserver" in window) {
+    var seen = null;
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) { return; }
+        if (seen) { seen.classList.remove("active"); }
+        seen = byId[e.target.id] || null;
+        if (seen) { seen.classList.add("active"); }
+      });
+    }, { rootMargin: "-15% 0px -75% 0px" });
+    Array.prototype.forEach.call(document.querySelectorAll("main h2[id]"), function (h) { obs.observe(h); });
+  }
+})();
+</script>
+
+</body>
+</html>

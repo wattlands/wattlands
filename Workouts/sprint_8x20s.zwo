@@ -1,0 +1,13 @@
+<workout_file>
+    <name>Sprint 8×20 s</name>
+    <description>8×20 s bei 160 % FTP mit 180 s Pause. Ziel: Antritt und neuromuskuläre Spritzigkeit. Gesamt rund 49 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Sprint" />
+    </tags>
+    <workout>
+        <Warmup Duration="900" PowerLow="0.35" PowerHigh="0.75" Cadence="85" />
+        <IntervalsT Repeat="8" OnDuration="20" OffDuration="180" OnPower="1.6" OffPower="0.4" Cadence="110" CadenceResting="70" />
+        <Cooldown Duration="480" PowerLow="0.65" PowerHigh="0.3" Cadence="80" />
+    </workout>
+</workout_file>
