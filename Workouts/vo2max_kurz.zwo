@@ -1,0 +1,18 @@
+<workout_file>
+    <name>VO2max kurz &amp; knackig</name>
+    <description>5x 3 min über der FTP mit hoher Trittfrequenz, am Ende frei ausrollen.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="VO2max"/>
+    </tags>
+    <workout>
+        <!-- Einfahren -->
+        <Warmup Duration="480" PowerLow="0.4" PowerHigh="0.7"/>
+        <SteadyState Duration="120" Power="0.85" Cadence="95">
+            <textevent timeoffset="10" message="Gleich geht es los"/>
+        </SteadyState>
+        <IntervalsT Repeat="5" OnDuration="180" OffDuration="180" OnPower="1.15" OffPower="0.5" Cadence="100" CadenceResting="85"/>
+        <FreeRide Duration="300" FlatRoad="1"/>
+        <Cooldown Duration="240" PowerLow="0.55" PowerHigh="0.35"/>
+    </workout>
+</workout_file>

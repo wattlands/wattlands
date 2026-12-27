@@ -1,0 +1,14 @@
+<workout_file>
+    <author>Wattlands</author>
+    <name>Sweet Spot 3x10</name>
+    <description>Drei Blöcke à 10 min knapp unter der Schwelle, dazwischen 5 min locker.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Sweet Spot"/>
+    </tags>
+    <workout>
+        <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.75"/>
+        <IntervalsT Repeat="3" OnDuration="600" OffDuration="300" OnPower="0.9" OffPower="0.55" Cadence="90"/>
+        <Cooldown Duration="300" PowerLow="0.6" PowerHigh="0.4"/>
+    </workout>
+</workout_file>

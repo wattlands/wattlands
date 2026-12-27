@@ -1,0 +1,13 @@
+<workout_file>
+    <name>VO2max 10×1</name>
+    <description>10×1 min bei 125 % FTP mit 1,5 min Pause. Ziel: die maximale Sauerstoffaufnahme reizen. Gesamt rund 46 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="VO2max" />
+    </tags>
+    <workout>
+        <Warmup Duration="900" PowerLow="0.35" PowerHigh="0.7" Cadence="85" />
+        <IntervalsT Repeat="10" OnDuration="60" OffDuration="90" OnPower="1.25" OffPower="0.5" Cadence="100" CadenceResting="80" />
+        <Cooldown Duration="360" PowerLow="0.65" PowerHigh="0.3" Cadence="80" />
+    </workout>
+</workout_file>

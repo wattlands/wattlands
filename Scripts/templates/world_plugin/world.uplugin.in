@@ -1,0 +1,12 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "__ID__",
+	"Description": "Download world __ID__ (phase 69). Content only; Scripts/package_world.sh fills the id and cooks it against a base release.",
+	"Category": "Worlds",
+	"CanContainContent": true,
+	"ExplicitlyLoaded": true,
+	"EnabledByDefault": false,
+	"Modules": []
+}

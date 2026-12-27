@@ -1,0 +1,13 @@
+<workout_file>
+    <name>Sweet Spot 2×30</name>
+    <description>2×30 min bei 88 % FTP mit 8 min Pause. Ziel: viel Zeit im süßen Punkt bei überschaubarer Ermüdung. Gesamt rund 91 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Sweet Spot" />
+    </tags>
+    <workout>
+        <Warmup Duration="600" PowerLow="0.35" PowerHigh="0.7" Cadence="85" />
+        <IntervalsT Repeat="2" OnDuration="1800" OffDuration="480" OnPower="0.88" OffPower="0.5" Cadence="90" CadenceResting="80" />
+        <Cooldown Duration="300" PowerLow="0.65" PowerHigh="0.3" Cadence="80" />
+    </workout>
+</workout_file>

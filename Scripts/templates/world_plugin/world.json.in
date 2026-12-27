@@ -1,0 +1,9 @@
+{
+	"id": "__ID__",
+	"name": "__NAME__",
+	"version": 1,
+	"baseRelease": "__RELEASE__",
+	"unlockLevel": 0,
+	"accent": [0.35, 0.6, 0.9],
+	"map": "/__ID__/Maps/__ID__"
+}

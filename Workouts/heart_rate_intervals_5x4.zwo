@@ -1,0 +1,22 @@
+<workout_file>
+    <name>HR Intervals 5×4</name>
+    <description>5× 4 min bei 90–94 % der maximalen Herzfrequenz mit 4 min Pause bei 62–68 %. Ziel: nach Pulsband statt nach Watt trainieren. Gesamt rund 61 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Heart Rate" />
+    </tags>
+    <workout>
+        <Warmup Duration="900" PowerLow="0.43" PowerHigh="0.58" HeartLowPct="52" HeartHighPct="62" Cadence="85" />
+        <SteadyState Duration="240" Power="1.03" HeartLowPct="90" HeartHighPct="94" Cadence="100" />
+        <SteadyState Duration="240" Power="0.63" HeartLowPct="62" HeartHighPct="68" Cadence="80" />
+        <SteadyState Duration="240" Power="1.03" HeartLowPct="90" HeartHighPct="94" Cadence="100" />
+        <SteadyState Duration="240" Power="0.63" HeartLowPct="62" HeartHighPct="68" Cadence="80" />
+        <SteadyState Duration="240" Power="1.03" HeartLowPct="90" HeartHighPct="94" Cadence="100" />
+        <SteadyState Duration="240" Power="0.63" HeartLowPct="62" HeartHighPct="68" Cadence="80" />
+        <SteadyState Duration="240" Power="1.03" HeartLowPct="90" HeartHighPct="94" Cadence="100" />
+        <SteadyState Duration="240" Power="0.63" HeartLowPct="62" HeartHighPct="68" Cadence="80" />
+        <SteadyState Duration="240" Power="1.03" HeartLowPct="90" HeartHighPct="94" Cadence="100" />
+        <SteadyState Duration="240" Power="0.63" HeartLowPct="62" HeartHighPct="68" Cadence="80" />
+        <Cooldown Duration="360" PowerLow="0.52" PowerHigh="0.37" HeartLowPct="48" HeartHighPct="58" Cadence="80" />
+    </workout>
+</workout_file>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What the packaged game is allowed to do. Until 28.10.2026 it carried only what UnrealBuildTool gives every
+     Mac build: the sandbox and network from Engine/Build/Mac/Resources/Sandbox.Server.entitlements, and
+     get-task-allow, which it adds for Development itself. Under that sandbox CoreBluetooth answers
+     "unsupported", so the release found no trainer at all — the editor does not show it, Epic signs it and it
+     is not sandboxed. Scripts/package_mac.sh signs with this file. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.get-task-allow</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<key>com.apple.security.device.bluetooth</key>
+	<true/>
+	<!-- 83.1: the ANT+ USB stick, opened over IOUSBHost (Source/Wattlands/Mac/WLAntMac.mm) -->
+	<key>com.apple.security.device.usb</key>
+	<true/>
+</dict>
+</plist>

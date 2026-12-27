@@ -1,0 +1,13 @@
+<workout_file>
+    <name>Endurance 60</name>
+    <description>60 min am Stück bei 66 % FTP. Ziel: aerobe Grundlage und Fettstoffwechsel. Gesamt rund 75 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Endurance" />
+    </tags>
+    <workout>
+        <Warmup Duration="600" PowerLow="0.35" PowerHigh="0.7" Cadence="85" />
+        <SteadyState Duration="3600" Power="0.66" Cadence="85" />
+        <Cooldown Duration="300" PowerLow="0.65" PowerHigh="0.3" Cadence="80" />
+    </workout>
+</workout_file>

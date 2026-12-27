@@ -1,0 +1,16 @@
+<workout_file>
+    <name>HR Threshold 2×15</name>
+    <description>2× 15 min bei 84–88 % der maximalen Herzfrequenz mit 5 min Pause bei 62–68 %. Ziel: nach Pulsband statt nach Watt trainieren. Gesamt rund 58 Minuten.</description>
+    <sportType>bike</sportType>
+    <tags>
+        <tag name="Heart Rate" />
+    </tags>
+    <workout>
+        <Warmup Duration="720" PowerLow="0.43" PowerHigh="0.58" HeartLowPct="52" HeartHighPct="62" Cadence="85" />
+        <SteadyState Duration="900" Power="0.94" HeartLowPct="84" HeartHighPct="88" Cadence="92" />
+        <SteadyState Duration="300" Power="0.63" HeartLowPct="62" HeartHighPct="68" Cadence="80" />
+        <SteadyState Duration="900" Power="0.94" HeartLowPct="84" HeartHighPct="88" Cadence="92" />
+        <SteadyState Duration="300" Power="0.63" HeartLowPct="62" HeartHighPct="68" Cadence="80" />
+        <Cooldown Duration="360" PowerLow="0.52" PowerHigh="0.37" HeartLowPct="48" HeartHighPct="58" Cadence="80" />
+    </workout>
+</workout_file>
