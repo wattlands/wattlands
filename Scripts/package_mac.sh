@@ -4,13 +4,18 @@
 # (Scripts/build_all.sh).
 #   ./Scripts/package_mac.sh [--rebuild-base]   full build, cook and DMG
 #   ./Scripts/package_mac.sh --dmg-only          DMG from the existing Dist/Mac, no build or cook
+# 130.4: the assets leave the app as content packs (Docs/konzept-inhalt-download.md): the base cook is chunked
+# (Scripts/content_package.py lists + chunk-mode), the app keeps chunk 0 (Core: Menu, Materials, Bikes, Rider,
+# Music, UI, WorldShots, Trainer, Ads, the PolyHaven asphalt textures, engine content) and each other chunk pak
+# set goes to Dist/Content/<Id>/<version>/ with index.json;
+# the packaged game downloads them on first start. Upload Dist/Content to https://wattlands.fun/content/.
 # Every package is the base release ProjectVersion (-createreleaseversion, Releases/<ver>/Mac): world DLCs are
 # cooked against it (Docs/konzept-welt-download.md). An existing Releases/<ver> stops the run, because a new
 # base under the same version leaves world paks built against the old one inconsistent: bump ProjectVersion,
 # or pass --rebuild-base to set the old release data aside (Releases/<ver>.old-<time>) and build it anew.
 # Download worlds (Plugins/Worlds/<Id>/) stay out of the base; Scripts/package_world.sh cooks them against it.
 set -euo pipefail
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/Wattlands.uproject"
 BUILD="$UE/Engine/Build/BatchFiles"
@@ -55,10 +60,26 @@ verify_dmg() {
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
     "$MNT/Wattlands.app/Contents/Info.plist")" == "$VERSION" ]] || {
     print -u2 "DMG: version is not $VERSION"; exit 1; }
+  # 130.4: the chunk paks of the content packs live in Dist/Content, not in the app; chunk 0 (Core) and the
+  # global container must all be there, also for --dmg-only from an existing Dist/Mac
+  if find "$MNT/Wattlands.app" -type f -name 'pakchunk[1-9]*-Mac.*' -print -quit | grep -q .; then
+    print -u2 "DMG: content pack paks in the app"; exit 1
+  fi
+  check_app_paks "$MNT/Wattlands.app"
   codesign --verify --deep --strict "$MNT/Wattlands.app"
   hdiutil detach "$MNT" -quiet
   trap - EXIT
   rmdir "$MNT"
+}
+
+# 130.4: the app carries chunk 0 (Core) and the global container; a partial copy without them cannot boot
+check_app_paks() {
+  local APP_DIR=$1 NAME
+  for NAME in pakchunk0-Mac.pak pakchunk0-Mac.ucas pakchunk0-Mac.utoc global.ucas global.utoc; do
+    if ! find "$APP_DIR" -type f -name "$NAME" -print -quit | grep -q .; then
+      print -u2 "app paks: $NAME missing in $APP_DIR"; exit 1
+    fi
+  done
 }
 
 make_dmg() {
@@ -125,16 +146,28 @@ if ! "$BUILD/Mac/Build.sh" Wattlands Mac $CONFIG -project="$PROJECT" $FRESH -Wai
   "$BUILD/Mac/Build.sh" Wattlands Mac $CONFIG -project="$PROJECT" -SkipBuild $FRESH -WaitMutex
 fi
 
+# 130.4: pack lists from the loose Content/ tree, then the chunk settings in Config/DefaultGame.ini for this cook
+# only. The trap switches them off again on any exit: a world DLC cook (Scripts/package_world.sh) must not run
+# with bGenerateChunks, or the plugin pak gets a pakchunk name inside the DLC name and the world store misses it.
+print -P "%B== Content pack lists%b"
+python3 -I "$ROOT/Scripts/content_package.py" lists
+python3 -I "$ROOT/Scripts/content_package.py" chunk-mode on
+trap 'python3 -I "$ROOT/Scripts/content_package.py" chunk-mode off' EXIT
+trap 'exit 130' INT TERM HUP
+
 print -P "%B== Cook and assemble%b"
 # -archive from RunUAT copies only the bare .app without content; the finished build is in
 # Saved/StagedBuilds and is taken from there.
 # A staging tree from an earlier run must not pass for this one.
 rm -rf "$ROOT/Saved/StagedBuilds/Mac"
-# 69.6: the MCP toolsets are editor helpers a checkout may have switched on; one of them brings the game feature
-# plugins, whose missing asset manager rule is an error that fails the cook
+# 116.2: UE 5.9 enables AllToolsets by default, about 40 editor plugins the cook does not need. Up to 5.8 a checkout
+# that had switched them on also failed here: their game feature plugins missed an asset manager rule (69.6)
 "$BUILD/RunUAT.sh" BuildCookRun -project="$PROJECT" -noP4 -platform=Mac -clientconfig=$CONFIG \
   -skipbuild -cook -stage -pak -unattended -utf8output -createreleaseversion="$VERSION" \
   -AdditionalCookerOptions="-DisablePlugins=AllToolsets,MCPClientToolset,AIModuleToolset"
+python3 -I "$ROOT/Scripts/content_package.py" chunk-mode off
+trap - EXIT
+trap - INT TERM HUP
 # 69.3 (replaces the 1-GB floor of 98.1): the staging manifests must list every map of MapsToCook (a cook
 # against leftover release data packs only the difference and the app starts without worlds, 69.1) and no
 # download world: those are plugins under Plugins/Worlds/ and ship only through Scripts/package_world.sh.
@@ -144,6 +177,11 @@ python3 -I "$ROOT/Scripts/world_package.py" check-base "$ROOT/Saved/StagedBuilds
   print -P "%F{red}cook wrote no $RELEASE/Mac/AssetRegistry.bin; rebuild with --rebuild-base%f"; exit 1; }
 print "  base release data in Releases/$VERSION/Mac"
 
+# 130.4: Dist/Content is the folder of https://wattlands.fun/content/ (upload the pak sets first, index.json
+# last, like Dist/Worlds): <Id>/<version>/pakchunk<N>-Mac.* and pack.json, index.json with the newest of each.
+print -P "%B== Content packs%b"
+python3 -I "$ROOT/Scripts/content_package.py" dist "$VERSION" "$ROOT/Saved/StagedBuilds/Mac" "$ROOT/Dist/Content"
+
 # A Finder window on Dist/ drops a new .DS_Store while rm is at work ("Directory not empty"): once more then
 rm -rf "$ROOT/Dist/Mac" 2>/dev/null || { sleep 1; rm -rf "$ROOT/Dist/Mac"; }
 mkdir -p "$ROOT/Dist/Mac"
@@ -151,15 +189,20 @@ mkdir -p "$ROOT/Dist/Mac"
 # the staging directory (verified); those would be a second copy of about 1.4 GB.
 # Copy-on-write clone like in make_dmg: no second 2.4 GB on the disk
 cp -cR "$ROOT/Saved/StagedBuilds/Mac/Wattlands.app" "$ROOT/Dist/Mac/"
+# 130.4: chunk 0 (Core) stays in the app; the other chunk pak sets were just copied to Dist/Content. The app
+# must boot to the loading screen without them: it carries only pakchunk0, global.* and the engine content.
+APP="$ROOT/Dist/Mac/Wattlands.app"
+find "$APP" -type f \( -name 'pakchunk*-Mac.pak' -o -name 'pakchunk*-Mac.ucas' -o -name 'pakchunk*-Mac.utoc' \) \
+  ! -name 'pakchunk0-*' -print -delete | sed 's|^|  out of the app: |'
+check_app_paks "$APP"
 cp "$ROOT/Saved/StagedBuilds/Mac/NOTICES.txt" "$ROOT/Dist/Mac/"
 # CC BY 4.0 (Sketchfab signs) requires the credit wherever the build is shared
 cp "$ROOT/CREDITS.md" "$ROOT/Dist/Mac/"
 
 print -P "%B== Version%b"
-# UnrealBuildTool takes the bundle version from the engine (5.8.3) and ignores ProjectVersion; the app has to
+# UnrealBuildTool takes the bundle version from the engine (5.9.0) and ignores ProjectVersion; the app has to
 # carry the project's. Changing Info.plist invalidates its signature, so it is signed again – ad hoc with our
 # own entitlements and the Bluetooth usage text, without which the sandboxed app cannot reach the trainer.
-APP="$ROOT/Dist/Mac/Wattlands.app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$APP/Contents/Info.plist"
 # The prompt macOS shows before an app may use Bluetooth. The engine's Info.Template.plist has none, and

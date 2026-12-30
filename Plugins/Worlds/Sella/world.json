@@ -1,8 +1,8 @@
 {
 	"id": "Sella",
 	"name": "Sella Ronda",
-	"version": 2,
-	"baseRelease": "1.4",
+	"version": 3,
+	"baseRelease": "1.5",
 	"unlockLevel": 30,
 	"accent": [0.40, 0.18, 0.22],
 	"map": "/Sella/Maps/Sella"

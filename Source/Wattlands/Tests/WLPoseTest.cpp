@@ -177,31 +177,34 @@ bool FWLPoseRemoteTest::RunTest(const FString& Parameters)
 	// 38.2: a relay rider's gesture, frame by frame as TickRemote and TickPosture drive it. Before, its clock
 	// never ran and the arm never left the bar. The relay shows the wave for 5 s (longer than a local one runs).
 	constexpr float Dt = 1.f / 30.f;
-	WLPose::FGestureClock Clock;
-	bool bActive = false;
-	float Last = 0.f, MaxStep = 0.f, FullAt = -1.f, GoneAt = -1.f;
-	for (int32 Frame = 0; Frame < 8 * 30; ++Frame)
+	for (const bool bVictory : { false, true }) // 129.2: whose fade is longer
 	{
-		const float T = Frame * Dt;
-		const bool bShown = T < 5.f;
-		Clock.Follow(bShown);
-		if (bShown && !bActive)
+		WLPose::FGestureClock Clock;
+		bool bActive = false;
+		float Last = 0.f, MaxStep = 0.f, FullAt = -1.f, GoneAt = -1.f;
+		for (int32 Frame = 0; Frame < 8 * 30; ++Frame)
 		{
-			Clock.Start(false);
-			bActive = true;
+			const float T = Frame * Dt;
+			const bool bShown = T < 5.f;
+			Clock.Follow(bShown);
+			if (bShown && !bActive)
+			{
+				Clock.Start(false, bVictory);
+				bActive = true;
+			}
+			bActive = bActive && Clock.Tick(Dt, false);
+			const float Blend = bActive ? Clock.Blend() : 0.f;
+			MaxStep = FMath::Max(MaxStep, FMath::Abs(Blend - Last));
+			FullAt = FullAt < 0.f && Blend >= 1.f ? T : FullAt;
+			GoneAt = GoneAt < 0.f && !bShown && !bActive ? T : GoneAt;
+			TestTrue(TEXT("held at full while the relay shows it"), !(bShown && T > Clock.FadeTime + 1.5f * Dt) || Blend >= 1.f);
+			Last = Blend;
 		}
-		bActive = bActive && Clock.Tick(Dt, false);
-		const float Blend = bActive ? Clock.Blend() : 0.f;
-		MaxStep = FMath::Max(MaxStep, FMath::Abs(Blend - Last));
-		FullAt = FullAt < 0.f && Blend >= 1.f ? T : FullAt;
-		GoneAt = GoneAt < 0.f && !bShown && !bActive ? T : GoneAt;
-		TestTrue(TEXT("held at full while the relay shows it"), !(bShown && T > WLPose::FGestureClock::Fade + Dt) || Blend >= 1.f);
-		Last = Blend;
+		// The fade is as long as the victory needs to keep its hand under 3 cm per frame; a frame of slack
+		TestTrue(TEXT("the arm is up after the fade"), FullAt >= 0.f && FullAt <= Clock.FadeTime + Dt);
+		TestTrue(TEXT("and down within a fade after the relay drops it"), GoneAt >= 5.f && GoneAt <= 5.f + Clock.FadeTime + 2.f * Dt);
+		TestTrue(TEXT("never jumps"), MaxStep <= 1.25f * Dt / Clock.FadeTime + 0.01f);
 	}
-	// The fade is as long as the victory needs to keep its hand under 3 cm per frame; a frame of slack
-	TestTrue(TEXT("the arm is up after the fade"), FullAt >= 0.f && FullAt <= WLPose::FGestureClock::Fade + Dt);
-	TestTrue(TEXT("and down within a fade after the relay drops it"), GoneAt >= 5.f && GoneAt <= 5.f + WLPose::FGestureClock::Fade + 2.f * Dt);
-	TestTrue(TEXT("never jumps"), MaxStep <= Dt / WLPose::FGestureClock::Fade + 0.01f);
 	return true;
 }
 
@@ -343,6 +346,12 @@ bool FWLPoseFitTest::RunTest(const FString& Parameters)
 					const FVector P1 = Bike[J1].GetLocation(), P2 = Bike[J2].GetLocation();
 					// no tip bone: the last phalanx is about 0.8 of the middle one
 					const FVector Tip = P2 + Bike[J2].GetRotation().RotateVector(Rig.FingerAim[Side][f][2]) * 0.8f * FVector::Dist(P1, P2);
+					// 128.2: the little finger closes round the bar like its neighbours, it does not stick out along it
+					if (f == 4)
+					{
+						const float Out = FMath::RadiansToDegrees(FMath::Asin(FMath::Abs(FVector::DotProduct((Tip - Bike[Rig.Finger[Side][f][0]].GetLocation()).GetSafeNormal(), Ax))));
+						TestTrue(FString::Printf(TEXT("%s pose %d side %d, steer %.0f: little finger %.0f deg along the bar"), B.Model, Pose, Side, Steer, Out), Out <= 20.f);
+					}
 					for (const FVector& P : { P1, P2, Tip })
 					{
 						const FVector D = P - At[k];
@@ -364,7 +373,7 @@ bool FWLPoseFitTest::RunTest(const FString& Parameters)
 						++Points;
 					}
 				}
-				TestTrue(FString::Printf(TEXT("%s pose %d side %d, steer %.0f: finger %d has %d points at its station"), B.Model, Pose, Side, Steer, f, Points), Points >= 1);
+				TestTrue(FString::Printf(TEXT("%s pose %d side %d, steer %.0f: finger %d has %d points at its station"), B.Model, Pose, Side, Steer, f, Points), Points >= (f == 4 ? 3 : 1));
 			}
 			Worst = FMath::Max(Worst, FMath::Max(0.4f - Near, Far - 1.6f));
 			if (Steer == 0.f && Side == 1)
@@ -429,6 +438,13 @@ bool FWLPoseFitTest::RunTest(const FString& Parameters)
 					Wrap(B, 0, Side, Steer, Turned, WorstWrap);
 				}
 				AddInfo(FString::Printf(TEXT("%s %s side %d: fingers at most %.2f cm off the bar's band"), Figure, B.Model, Side, WorstWrap));
+				{
+					// 129.3: how far the wrist bends back between forearm and knuckles, the bar straight; it was up to 60 degrees
+					WLPose::Solve(Rig, Straight, Local, Bike);
+					const FVector Fore = (Bike[Rig.Bones[WLPose::HandL + Side]].GetLocation() - Bike[Rig.Bones[WLPose::LowerL + Side]].GetLocation()).GetSafeNormal();
+					const float Wrist = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Fore, Bike[Rig.Bones[WLPose::HandL + Side]].GetRotation().RotateVector(Rig.AimLocal[Side]))));
+					TestTrue(FString::Printf(TEXT("%s %s side %d: wrist bent %.0f deg"), Figure, B.Model, Side, Wrist), Wrist <= 48.f);
+				}
 				AddInfo(FString::Printf(TEXT("%s side %d: palm at most %.2f cm off, last finger joint at most %.1f cm off, %.2f into the palm"), B.Model, Side, WorstPalm, WorstTip, WorstSide));
 				const int32 T0 = Rig.Finger[Side][0][0], T2 = Rig.Finger[Side][0][2];
 				if (T0 != INDEX_NONE && T2 != INDEX_NONE)
@@ -531,6 +547,10 @@ bool FWLPoseFitTest::RunTest(const FString& Parameters)
 					const float Over = Elbow.Z - B.PadZ - 3.5f; // cm above the pad, minus the forearm's half thickness
 					const float Side = Elbow.Y - B.PadY, Fore = Elbow.X - B.PadX;
 					AddInfo(FString::Printf(TEXT("%s aero: elbow %.1f cm over the pad, %.1f cm sideways, %.1f cm ahead"), B.Model, Over, Side, Fore));
+					// 128.3: the arm is bent over the pad, not stretched to it (it was 39 degrees)
+					const FVector Shoulder = Bike[Rig.Bones[WLPose::UpperR]].GetLocation(), Wrist = Bike[Rig.Bones[WLPose::HandR]].GetLocation();
+					const float ElbowDeg = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct((Elbow - Shoulder).GetSafeNormal(), (Wrist - Elbow).GetSafeNormal())));
+					TestTrue(FString::Printf(TEXT("%s %s: aero elbow bent %.0f deg"), Figure, B.Model, ElbowDeg), ElbowDeg >= 70.f && ElbowDeg <= 100.f);
 					TestTrue(FString::Printf(TEXT("%s: forearm at most 1 cm over the pad, %.1f"), B.Model, Over), Over <= 1.f);
 					// The pads are one fixed part of the shared cockpit, built to the male arm. A figure with a
 					// shorter arm reaches the extensions with its elbow that much lower and sinks into the pad;
@@ -543,7 +563,7 @@ bool FWLPoseFitTest::RunTest(const FString& Parameters)
 				}
 			}
 			// 38.5: a raised waving hand as AWLBike::UpdatePose sets it (the wave target and its pole): the hand
-			// keeps its frame after it leaves the bar, so the palm faces outwards and the fingers open. Before,
+			// keeps its frame after it leaves the bar, so the palm faces forward (129.2) and the fingers open. Before,
 			// the frame faded with the grip and the palm turned wherever the arm's roll left it
 			const WLPose::FInput Seated = WLPose::Seated(Rig, B, 0.f);
 			const WLPose::FActionPose P = WLPose::ActionPose(WLPose::EAction::Wave, Seated.Hand[1],
@@ -553,17 +573,17 @@ bool FWLPoseFitTest::RunTest(const FString& Parameters)
 			Wave.ArmPole[1] = P.Arm[1].Pole;
 			Wave.Grip[1] += P.Arm[1].Hand - Seated.Hand[1]; // the palm target goes with the hand
 			Wave.GripAlong[1] = P.Arm[1].Along; // fingers up
-			Wave.GripIn[1] = P.Arm[1].In; // palm to the rider's right
+			Wave.GripIn[1] = P.Arm[1].In;
 			Wave.Fingers[1] = P.Fingers; // 54.6: an open hand waves, flat along the hand
 			Wave.FingerWeight[1] = 1.f;
 			TestTrue(FString::Printf(TEXT("%s: the wave solves"), B.Model), WLPose::Solve(Rig, Wave, Local, Bike));
 			const FVector Palm = Bike[Rig.Bones[WLPose::HandR]].GetRotation().RotateVector(Rig.PalmLocal[1]);
-			const float Out = FVector::DotProduct(Palm, FVector::YAxisVector);
-			// The knuckles point up and the palm square outwards to the rider's right: the wave is that frame
+			const float Out = FVector::DotProduct(Palm, FVector::XAxisVector);
+			// The knuckles point up and the palm square forward: the wave is that frame
 			const FVector Aim = Bike[Rig.Bones[WLPose::HandR]].GetRotation().RotateVector(Rig.AimLocal[1]);
 			const float Up = FVector::DotProduct(Aim, FVector::ZAxisVector);
-			AddInfo(FString::Printf(TEXT("%s wave: palm %.4f out, knuckles %.4f up"), B.Model, Out, Up));
-			TestTrue(FString::Printf(TEXT("%s: the waving palm faces outwards, %.4f"), B.Model, Out), Out > 0.99f);
+			AddInfo(FString::Printf(TEXT("%s wave: palm %.4f forward, knuckles %.4f up"), B.Model, Out, Up));
+			TestTrue(FString::Printf(TEXT("%s: the waving palm faces forward, %.4f"), B.Model, Out), Out > 0.99f);
 			TestTrue(FString::Printf(TEXT("%s: the waving knuckles point up, %.4f"), B.Model, Up), Up > 0.99f);
 			TestTrue(FString::Printf(TEXT("%s: the waving palm reaches its target, %.1f cm off"), B.Model,
 				FVector::Dist(Bike[Rig.GripBone[1]].GetLocation(), Wave.Grip[1])),
@@ -677,15 +697,16 @@ bool FWLPoseActionsTest::RunTest(const FString& Parameters)
 	// The flare itself is measured on the solved elbow in Wattlands.Pose.Continuity: the pole alone would
 	// only repeat the offset above
 
-	// The wave swings: the hand rises and falls over time
+	// The wave swings: 129.2: the hand goes from side to side over a still elbow
 	float Low = 1e9f, High = -1e9f;
 	for (int32 i = 0; i < 60; ++i)
 	{
-		const float Z = Pose(EAction::Wave, i / 60.f * UE_TWO_PI / 9.f).Arm[1].Hand.Z;
-		Low = FMath::Min(Low, Z);
-		High = FMath::Max(High, Z);
+		const float Side = Pose(EAction::Wave, i / 60.f * UE_TWO_PI / 9.f).Arm[1].Hand.Y;
+		Low = FMath::Min(Low, Side);
+		High = FMath::Max(High, Side);
 	}
-	TestTrue(TEXT("the wave swings 8 cm up and down"), High - Low >= 14.f);
+	TestTrue(TEXT("the wave swings 8 cm to each side"), High - Low >= 14.f);
+	TestEqual(TEXT("the wave: the elbow stays"), Pose(EAction::Wave, 0.1f).Arm[1].Pole, Pose(EAction::Wave, 0.4f).Arm[1].Pole);
 
 	// The victory is the only two-armed action: both arms up in a V, mirrored, and the torso sits up
 	const WLPose::FActionPose Victory = Pose(EAction::Victory, 0.f);
@@ -727,6 +748,7 @@ bool FWLPoseScheduleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("sprint: drops"), WLPose::GripRule(EGripPose::Hood, 40.f, 0.f, 450.f, 250.f, true), 2);
 	// A hard climb keeps the drops: the effort rule comes first
 	TestEqual(TEXT("hard climb: drops"), WLPose::GripRule(EGripPose::Hood, 12.f, 8.f, 340.f, 250.f, false), 2);
+	TestEqual(TEXT("climb out of the saddle: hoods"), WLPose::GripRule(EGripPose::Hood, 12.f, 9.f, 260.f, 250.f, true), 0); // 129.2
 	// Time trial bike: the extensions over 25 km/h on flat to gentle ground, the base bar otherwise
 	TestEqual(TEXT("time trial fast: aero"), WLPose::GripRule(EGripPose::AeroEnd, 38.f, 1.f, 220.f, 250.f, false), 1);
 	TestEqual(TEXT("time trial slow: base bar"), WLPose::GripRule(EGripPose::AeroEnd, 20.f, 1.f, 120.f, 250.f, false), 0);
@@ -783,7 +805,12 @@ bool FWLPoseScheduleTest::RunTest(const FString& Parameters)
 		{
 			Clock.Tick(0.1f, Rule, 3);
 		}
-		TestTrue(TEXT("the blend arrives within half a second"), Clock.Blend >= 1.f);
+		TestTrue(TEXT("the blend is on its way"), Clock.Blend < 1.f);
+		for (int32 i = 0; i < 4; ++i)
+		{
+			Clock.Tick(0.1f, Rule, 3);
+		}
+		TestTrue(TEXT("the blend arrives within a second"), Clock.Blend >= 1.f);
 	}
 	{
 		WLPose::FGripClock Clock;
@@ -807,7 +834,11 @@ bool FWLPoseScheduleTest::RunTest(const FString& Parameters)
 		// A calm flat ride: the rider shows his own habit within the first seconds, and it is the one the seed
 		// drew, so a screenshot of such a ride is reproducible
 		WLPose::FGripClock Clock;
-		Clock.Seed(5, 3);
+		int32 Seed = 0;
+		do // 129.2: three of four seeds draw the hoods
+		{
+			Clock.Seed(++Seed, 3);
+		} while (Clock.Habit == 0 && Seed < 100);
 		const int32 First = Clock.Habit;
 		// A seed that drew the default hold would pass this test without the habit ever being shown
 		TestNotEqual(TEXT("the seed draws a hold other than the default"), First, 0);
@@ -835,6 +866,22 @@ bool FWLPoseScheduleTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("the habit rolls %d times in two hours"), Rolls), Rolls >= 12 && Rolls <= 40);
 	}
 	{
+		// 129.2: the hoods most of a calm ride, over a field of riders
+		float Hoods = 0.f, All = 0.f;
+		for (int32 Seed = 0; Seed < 40; ++Seed)
+		{
+			WLPose::FGripClock Clock;
+			Clock.Seed(Seed, 3);
+			for (int32 i = 0; i < 7200; ++i)
+			{
+				Clock.Tick(1.f, -1, 3);
+				Hoods += Clock.Pose == 0 ? 1.f : 0.f;
+				All += 1.f;
+			}
+		}
+		TestTrue(FString::Printf(TEXT("on the hoods %.0f %% of the time"), 100.f * Hoods / All), Hoods >= 0.65f * All && Hoods <= 0.85f * All);
+	}
+	{
 		// A calm ten-minute ride on a road bike: the longest habit interval still ends inside it, so the ride
 		// never shows one grip all along (the -wlshot=600 run logs each change for the screenshot proof)
 		WLPose::FGripClock Clock;
@@ -851,6 +898,72 @@ bool FWLPoseScheduleTest::RunTest(const FString& Parameters)
 			}
 		}
 		TestTrue(FString::Printf(TEXT("a calm 10-min ride changes hold %d times"), Rolls), Rolls >= 1);
+	}
+	{
+		// 129.2: a drink that is due waits until the hands are in the free-hand hold, on every kind of bar
+		for (const WLBikeContacts::FBike& B : WLBikeContacts::Bikes)
+		{
+			const int32 Count = WLPose::PoseCount(B), Free = WLPose::FreeHandPose(WLPose::GripKind(B));
+			WLPose::FGripClock Hands;
+			Hands.Seed(4, Count);
+			Hands.Pose = Count - 1;
+			WLPose::FActivityClock Clock;
+			Clock.Seed(4);
+			Clock.DrinkLeft = 0.5f;
+			float Started = -1.f;
+			for (int32 i = 0; i < 300 && Started < 0.f; ++i)
+			{
+				const bool bReady = Hands.Pose == Free && Hands.Blend >= 1.f;
+				Clock.Tick(1.f / 60.f, true, bReady);
+				TestTrue(TEXT("no drink before the hands are ready"), bReady || !Clock.Running());
+				Started = Clock.Running() ? i / 60.f : -1.f;
+				Hands.Tick(1.f / 60.f, Clock.Due() ? Free : Count - 1, Count, Clock.Due());
+			}
+			TestTrue(FString::Printf(TEXT("%s: the drink starts after %.1f s"), B.Model, Started), Started >= 0.4f && Started <= 2.f);
+			TestFalse(TEXT("and is not due any more"), Clock.Due());
+		}
+	}
+	{
+		// 129.2: glances come by themselves, to both sides, and end; without permission the head comes back at once
+		WLPose::FLookClock Look;
+		Look.Seed(3);
+		int32 Glances = 0;
+		float Away = 0.f, Low = 0.f, High = 0.f, Before = 0.f;
+		for (int32 i = 0; i < 36000; ++i)
+		{
+			const float Yaw = Look.Tick(1.f / 60.f, true);
+			Glances += Yaw != 0.f && Before == 0.f ? 1 : 0;
+			Away += Yaw != 0.f ? 1.f / 60.f : 0.f;
+			Low = FMath::Min(Low, Yaw);
+			High = FMath::Max(High, Yaw);
+			Before = Yaw;
+		}
+		TestTrue(FString::Printf(TEXT("%d glances in ten minutes, %.0f s away, %.0f to %.0f deg"), Glances, Away, Low, High),
+			Glances >= 15 && Glances <= 60 && Away < 60.f && Low < -20.f && High > 20.f && Low >= -65.f && High <= 65.f);
+		TestEqual(TEXT("eyes on the road when it matters"), Look.Tick(1.f / 60.f, false), 0.f);
+		// The cranks of a coasting rider: level with the nearer foot ahead, in a bend the inner pedal at the top
+		TestEqual(TEXT("level, left ahead"), WLPose::CoastCrankAngle(0.7f, 0.f, false), 0.f);
+		TestTrue(TEXT("level, right ahead"), WLPose::PedalAxle(WLPose::CoastCrankAngle(2.5f, 0.f, false), 1).X > 15.f);
+		for (const int32 Inner : { 0, 1 })
+		{
+			const float Crank = WLPose::CoastCrankAngle(0.7f, Inner ? 10.f : -10.f, true);
+			TestTrue(TEXT("the inner pedal is up"), WLPose::PedalAxle(Crank, Inner).Z > WLBikeContacts::BottomBracketZ + WLBikeContacts::CrankLength - 0.1f);
+		}
+	}
+	{
+		// 128.1: the time trial rider leaves the aero bars at once for a stop or to stand up, also when the key chose
+		// them, and a change that turns round half way goes back from where the hands are
+		WLPose::FGripClock Clock;
+		Clock.Seed(5, 2);
+		Clock.Choose(2);
+		TestEqual(TEXT("the key takes the aero bars"), Clock.Pose, 1);
+		Clock.Tick(0.1f, 0, 2);
+		TestEqual(TEXT("the rule alone does not override the key"), Clock.Pose, 1);
+		const float Way = Clock.Blend;
+		Clock.Tick(0.f, 0, 2, true);
+		TestEqual(TEXT("before a stop the hands go to the base bar"), Clock.Pose, 0);
+		TestEqual(TEXT("from the aero bars"), Clock.From, 1);
+		TestTrue(TEXT("from where they are"), FMath::IsNearlyEqual(Clock.Blend, 1.f - Way, 1e-3f));
 	}
 	{
 		// The rule's indices are the header's pose order: 1 is the tops, 2 the drops on a road bike
@@ -874,17 +987,20 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWLPoseActivityScheduleTest, "Wattlands.Pose.Ac
 bool FWLPoseActivityScheduleTest::RunTest(const FString& Parameters)
 {
 	using WLPose::ActivityAllowed;
-	TestTrue(TEXT("seated, rolling: an activity may start"), ActivityAllowed(true, false, false, false, 30.f, 200.f, 250.f, false, 0.f));
-	TestFalse(TEXT("not in the saddle: no"), ActivityAllowed(false, false, false, false, 30.f, 200.f, 250.f, false, 0.f));
-	TestFalse(TEXT("on the extensions: no"), ActivityAllowed(true, true, false, false, 30.f, 200.f, 250.f, false, 0.f));
-	TestFalse(TEXT("tucked: no"), ActivityAllowed(true, false, true, false, 30.f, 200.f, 250.f, false, 0.f));
-	TestFalse(TEXT("standing at a stop: no"), ActivityAllowed(true, false, false, true, 30.f, 200.f, 250.f, false, 0.f));
-	TestFalse(TEXT("under 15 km/h: no"), ActivityAllowed(true, false, false, false, 14.f, 200.f, 250.f, false, 0.f));
-	TestTrue(TEXT("15 km/h is enough"), ActivityAllowed(true, false, false, false, 15.f, 200.f, 250.f, false, 0.f));
-	TestFalse(TEXT("sprinting: no"), ActivityAllowed(true, false, false, false, 40.f, 450.f, 250.f, false, 0.f));
-	TestFalse(TEXT("the last kilometre of a race: no"), ActivityAllowed(true, false, false, false, 40.f, 200.f, 250.f, true, 999.f));
-	TestTrue(TEXT("a race with more to go: yes"), ActivityAllowed(true, false, false, false, 40.f, 200.f, 250.f, true, 1001.f));
-	TestTrue(TEXT("the last kilometre of a free ride: yes"), ActivityAllowed(true, false, false, false, 40.f, 200.f, 250.f, false, 999.f));
+	TestTrue(TEXT("seated, rolling: an activity may start"), ActivityAllowed(true, false, false, 30.f, 0.f, 200.f, 250.f, false, 0.f));
+	TestFalse(TEXT("not in the saddle: no"), ActivityAllowed(false, false, false, 30.f, 0.f, 200.f, 250.f, false, 0.f));
+	TestFalse(TEXT("tucked: no"), ActivityAllowed(true, true, false, 30.f, 0.f, 200.f, 250.f, false, 0.f));
+	TestFalse(TEXT("standing at a stop: no"), ActivityAllowed(true, false, true, 30.f, 0.f, 200.f, 250.f, false, 0.f));
+	// 129.2: a long climb at 9 km/h is where a rider drinks; a fast descent, a bend and a hard effort are not
+	TestTrue(TEXT("on a long climb: yes"), ActivityAllowed(true, false, false, 9.f, 0.f, 230.f, 250.f, false, 0.f));
+	TestFalse(TEXT("almost standing: no"), ActivityAllowed(true, false, false, 5.f, 0.f, 200.f, 250.f, false, 0.f));
+	TestFalse(TEXT("a fast descent: no"), ActivityAllowed(true, false, false, 50.f, 0.f, 0.f, 250.f, false, 0.f));
+	TestFalse(TEXT("a right bend: no"), ActivityAllowed(true, false, false, 30.f, 8.f, 200.f, 250.f, false, 0.f));
+	TestFalse(TEXT("a left bend: no"), ActivityAllowed(true, false, false, 30.f, -8.f, 200.f, 250.f, false, 0.f));
+	TestFalse(TEXT("over threshold: no"), ActivityAllowed(true, false, false, 40.f, 0.f, 320.f, 250.f, false, 0.f));
+	TestFalse(TEXT("the last kilometre of a race: no"), ActivityAllowed(true, false, false, 40.f, 0.f, 200.f, 250.f, true, 999.f));
+	TestTrue(TEXT("a race with more to go: yes"), ActivityAllowed(true, false, false, 40.f, 0.f, 200.f, 250.f, true, 1001.f));
+	TestTrue(TEXT("the last kilometre of a free ride: yes"), ActivityAllowed(true, false, false, 40.f, 0.f, 200.f, 250.f, false, 999.f));
 
 	using Clock = WLPose::FActivityClock;
 	Clock Plan;
@@ -916,7 +1032,7 @@ bool FWLPoseActivityScheduleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("it lasts what its kind lasts"),
 		Plan.Activity == WLPose::EActivity::Drink
 			? Plan.Duration >= Clock::DrinkMin && Plan.Duration <= Clock::DrinkMax
-			: ShakeOk(Plan));
+			: Plan.Activity == WLPose::EActivity::Wipe ? Plan.Duration == Clock::WipeSeconds : ShakeOk(Plan));
 	// Let it run out (not allowed, so nothing new starts), then a drink of its own
 	for (int32 i = 0; i < 900 && Plan.Running(); ++i)
 	{
@@ -950,7 +1066,7 @@ bool FWLPoseActivityScheduleTest::RunTest(const FString& Parameters)
 	Plan.Start(WLPose::EActivity::Shake);
 	TestEqual(TEXT("the shake starts"), Plan.Activity, WLPose::EActivity::Shake);
 	TestTrue(TEXT("each arm shakes 3-4 s, the second after a regrip"), ShakeOk(Plan));
-	int32 Drinks = 0, Shakes = 0;
+	int32 Drinks = 0, Shakes = 0, Wipes = 0;
 	WLPose::EActivity Last = Plan.Activity;
 	for (int32 i = 0; i < 7200; ++i)
 	{
@@ -959,7 +1075,69 @@ bool FWLPoseActivityScheduleTest::RunTest(const FString& Parameters)
 		{
 			if (Plan.Activity == WLPose::EActivity::Drink) { ++Drinks; }
 			if (Plan.Activity == WLPose::EActivity::Shake) { ++Shakes; }
+			if (Plan.Activity == WLPose::EActivity::Wipe) { ++Wipes; }
 			Last = Plan.Activity;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the rider wipes the face %d times in two hours (2.5-7 min apart)"), Wipes), Wipes >= 14 && Wipes <= 48);
+	// 129.5: out of the saddle only after coasting on end, for 3 to 5 s
+	{
+		WLPose::FStretchClock Stretch;
+		FRandomStream Rng(7);
+		bool bUp = false;
+		for (int32 i = 0; i < 6000; ++i) { bUp |= Stretch.Tick(0.1f, i % 60 < 50, Rng); } // ten minutes of freewheels of 5 s
+		TestFalse(TEXT("short freewheels never lift the rider"), bUp);
+		int32 Until = 0, Lasts = 0;
+		while (!Stretch.Tick(0.1f, true, Rng) && Until < 2000) { ++Until; }
+		while (Stretch.Tick(0.1f, true, Rng) && Lasts < 2000) { ++Lasts; }
+		TestTrue(FString::Printf(TEXT("coasting on end does after %.0f s, for %.1f s"), 0.1f * Until, 0.1f * Lasts), Until >= 390 && Until <= 1010 && Lasts >= 28 && Lasts <= 51);
+	}
+	// 129.5: the wipe, on every bike: the glove passes in front of the mouth, within reach, without a jump
+	for (const TCHAR* Figure : { TEXT("male"), TEXT("female") })
+	{
+		const USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("/Game/Rider/rider_%s_high/SkeletalMeshes/rider_%s_high.rider_%s_high"), Figure, Figure, Figure));
+		if (!TestNotNull(FString::Printf(TEXT("%s rider is imported (Scripts/build_all.sh)"), Figure), Mesh))
+		{
+			return true;
+		}
+		const WLPose::FRig Rig = WLPose::MakeRig(Mesh->GetRefSkeleton());
+		TestEqual(TEXT("129.4: the helper bones at hips, knees and shoulders"), Rig.Halves.Num(), 6);
+		for (const WLBikeContacts::FBike& B : WLBikeContacts::Bikes)
+		{
+			TArray<FTransform> Local, Bike;
+			const WLPose::FInput Bar = WLPose::Seated(Rig, B, 0.f, 0.f, WLPose::FreeHandPose(WLBikeContacts::Grips[WLPose::PoseGrip(B, 0)].Pose));
+			WLPose::Solve(Rig, Bar, Local, Bike);
+			WLPose::FActivityInput AIn;
+			AIn.Shoulder[1] = Bike[Rig.Bones[WLPose::UpperR]].GetLocation();
+			AIn.Mouth = WLPose::MouthPoint(Rig, Bike, 0.f);
+			// 129.4: each helper turns by half of what its bone does, about the same axis and place
+			for (const WLPose::FRig::FHalf& Half : Rig.Halves)
+			{
+				const FQuat Whole = Local[Half.Of].GetRotation() * Rig.RefLocal[Half.Of].GetRotation().Inverse();
+				const FQuat Part = Local[Half.Bone].GetRotation() * Rig.RefLocal[Half.Bone].GetRotation().Inverse();
+				TestTrue(FString::Printf(TEXT("%s %s helper %d: half of %.0f deg, %.2f cm apart"), Figure, B.Model, Half.Bone, FMath::RadiansToDegrees(Whole.GetAngle()),
+					FVector::Dist(Bike[Half.Bone].GetLocation(), Bike[Half.Of].GetLocation())),
+					(Part * Part).AngularDistance(Whole) < 0.01f && FVector::Dist(Bike[Half.Bone].GetLocation(), Bike[Half.Of].GetLocation()) < 0.05f);
+			}
+			FVector LastPalm = Bike[Rig.GripBone[1]].GetLocation();
+			float Most = 0.f, Off = 0.f, Gap = UE_BIG_NUMBER;
+			for (int32 Step = 0; Step <= 180; ++Step)
+			{
+				const WLPose::FActivityPose P = WLPose::ActivityPose(WLPose::EActivity::Wipe, Step / 60.f, Clock::WipeSeconds, AIn);
+				WLPose::FInput In = Bar;
+				WLPose::ApplyActivity(In, P);
+				WLPose::Solve(Rig, In, Local, Bike);
+				const FVector Palm = Bike[Rig.GripBone[1]].GetLocation();
+				Most = FMath::Max(Most, float(FVector::Dist(Palm, LastPalm)));
+				LastPalm = Palm;
+				if (P.Weight[1] >= 0.999f)
+				{
+					Off = FMath::Max(Off, float(FVector::Dist(Palm, In.Grip[1])));
+				}
+				Gap = FMath::Min(Gap, float(Palm.X - AIn.Mouth.X));
+			}
+			TestTrue(FString::Printf(TEXT("%s %s wipe: %.1f cm per frame, palm %.1f cm off, never closer than %.1f cm in front of the lips"), Figure, B.Model, Most, Off, Gap),
+				Most <= 3.f && Off <= 2.f && Gap >= 4.f);
 		}
 	}
 	AddInfo(FString::Printf(TEXT("two hours of riding: %d drinks, %d shakes"), Drinks, Shakes));
@@ -1076,6 +1254,129 @@ bool FWLPoseDrinkPathTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the palm's normal stays across the bottle"), FMath::Abs(FVector::DotProduct(InCage, CageAxis)) < 1e-3f && FMath::IsNearlyEqual(InCage.Size(), 1.f, 1e-3f));
 	TestTrue(*FString::Printf(TEXT("in the cage the palm sits higher on the bottle (%.1f vs %.1f cm)"), PalmCage.Z, PalmOut.Z),
 		PalmCage.Z > PalmOut.Z + 1.f && FMath::Acos(FVector::DotProduct(InCage, InOut)) > FMath::DegreesToRadians(19.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWLPoseContactTest, "Wattlands.Pose.Contact",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FWLPoseContactTest::RunTest(const FString& Parameters)
+{
+	// 128.1: palms on the grips and feet on the pedals in every state, not only seated (Wattlands.Pose.Fit): out of
+	// the saddle, working, tucked and stopped, both figures, every bike, every hold. At a stop the shoe stands on the
+	// road once the bike leans, and the clipped leg stays on its own side of the frame
+	for (const TCHAR* Figure : { TEXT("male"), TEXT("female") })
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Rider/rider_%s_high/SkeletalMeshes/rider_%s_high.rider_%s_high"), Figure, Figure, Figure);
+		const USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *Path);
+		if (!TestNotNull(FString::Printf(TEXT("%s rider is imported (Scripts/build_all.sh)"), Figure), Mesh))
+		{
+			continue;
+		}
+		const WLPose::FRig Rig = WLPose::MakeRig(Mesh->GetRefSkeleton());
+		if (!TestTrue(TEXT("the figure makes a rig with palms"), Rig.bValid && Rig.GripBone[0] != INDEX_NONE && Rig.GripBone[1] != INDEX_NONE))
+		{
+			continue;
+		}
+		TArray<FTransform> Rest, Local, Pose;
+		Rest.SetNum(Rig.Num());
+		for (int32 i = 0; i < Rig.Num(); ++i)
+		{
+			Rest[i] = Rig.RefLocal[i] * (Rig.Parent[i] < 0 ? WLPose::MeshToBike() : Rest[Rig.Parent[i]]);
+		}
+		auto At = [&](WLPose::EBone B) { return Pose[Rig.Bones[B]].GetLocation(); };
+		// Bend of a joint in degrees, 0 = straight
+		auto Bend = [&](WLPose::EBone A, WLPose::EBone B, WLPose::EBone C)
+		{
+			return float(FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct((At(B) - At(A)).GetSafeNormal(), (At(C) - At(B)).GetSafeNormal()))));
+		};
+		for (const WLBikeContacts::FBike& B : WLBikeContacts::Bikes)
+		{
+			for (int32 Hold = 0; Hold < WLPose::PoseCount(B); ++Hold)
+			{
+				struct FCase { const TCHAR* Name; WLPose::FPosture P; };
+				// Nobody stands up or stops on the aero bars (AWLBike::TickGrip), and only a drop bar tucks (TickPosture)
+				const bool bAero = WLPose::GripKind(B) == WLBikeContacts::EGripPose::AeroEnd && Hold > 0;
+				TArray<FCase> Cases = { { TEXT("working"), { 0.f, 0.f, 1.f } }, { TEXT("upright bot coasting"), { 0.f, 0.f, 0.f, 0.f, 4.f } },
+					{ TEXT("low bot working"), { 0.f, 0.f, 1.f, 0.f, -4.f } },
+					{ TEXT("half stopped"), { 0.f, 0.f, 0.f, 0.25f } },
+					{ TEXT("coasting, breathed out, left, looking right"), { 0.f, 0.f, 0.f, 0.f, 4.f, 0, 1.f, -1.f, 1.1f, 0.17f } },
+					{ TEXT("coasting, breathed out, right, looking left"), { 0.f, 0.f, 0.f, 0.f, 0.f, 0, 1.f, 1.f, -1.1f, -0.17f } } };
+				if (!bAero)
+				{
+					Cases.Append({ { TEXT("standing"), { 1.f } }, { TEXT("half up"), { 0.5f } },
+						{ TEXT("standing, breathed out"), { 1.f, 0.f, 1.f, 0.f, 0.f, 0, 1.f } } });
+				}
+				if (WLPose::GripKind(B) == WLBikeContacts::EGripPose::Hood)
+				{
+					Cases.Append({ { TEXT("tucked"), { 0.f, 1.f } }, { TEXT("half tucked"), { 0.f, 0.5f } } });
+				}
+				for (const FCase& Case : Cases)
+				{
+					float Palm = 0.f, Foot = 0.f, ElbowMin = 180.f, ElbowMax = 0.f, KneeMin = 180.f;
+					for (int32 Step = 0; Step < 24; ++Step)
+					{
+						const WLPose::FInput In = WLPose::Riding(Rig, B, Step * UE_TWO_PI / 24.f, 0.f, Hold, Case.P);
+						TestTrue(TEXT("solves"), WLPose::Solve(Rig, In, Local, Pose));
+						for (int32 i = 0; i < 2; ++i)
+						{
+							Palm = FMath::Max(Palm, float(FVector::Dist(Pose[Rig.GripBone[i]].GetLocation(), In.Grip[i])));
+							Foot = FMath::Max(Foot, float(FVector::Dist(At(WLPose::EBone(WLPose::BallL + i)), In.Ball[i])));
+							const float Elbow = Bend(WLPose::EBone(WLPose::UpperL + i), WLPose::EBone(WLPose::LowerL + i), WLPose::EBone(WLPose::HandL + i));
+							ElbowMin = FMath::Min(ElbowMin, Elbow);
+							ElbowMax = FMath::Max(ElbowMax, Elbow);
+							KneeMin = FMath::Min(KneeMin, Bend(WLPose::EBone(WLPose::ThighL + i), WLPose::EBone(WLPose::CalfL + i), WLPose::EBone(WLPose::FootL + i)));
+						}
+					}
+					const FString Label = FString::Printf(TEXT("%s %s hold %d %s"), Figure, B.Model, Hold, Case.Name);
+					AddInfo(FString::Printf(TEXT("%s: palm %.1f cm, foot %.1f cm off, elbow %.0f-%.0f, knee from %.0f deg"), *Label, Palm, Foot, ElbowMin, ElbowMax, KneeMin));
+					TestTrue(FString::Printf(TEXT("%s: palms on the grips (%.1f cm off)"), *Label, Palm), Palm <= 1.f);
+					TestTrue(FString::Printf(TEXT("%s: feet on the pedals (%.1f cm off)"), *Label, Foot), Foot <= 1.f);
+					if (Case.P.Stand >= 1.f)
+					{
+						TestTrue(FString::Printf(TEXT("%s: soft elbows (%.0f-%.0f deg)"), *Label, ElbowMin, ElbowMax), ElbowMin >= 8.f
+							&& ElbowMax <= (FCString::Strcmp(B.Model, TEXT("bike_damen")) ? 52.f : 67.f)); // its bar is high and close
+					}
+					TestTrue(FString::Printf(TEXT("%s: the knee never locks (%.0f deg)"), *Label, KneeMin), KneeMin >= 15.f);
+				}
+				for (int32 S = 0; S < 2 && !bAero; ++S)
+				{
+					WLPose::FPosture P;
+					P.Stop = 1.f;
+					P.StandSide = S;
+					const WLPose::FInput In = WLPose::Riding(Rig, B, WLPose::WaitCrankAngle(S), 0.f, Hold, P);
+					TestTrue(TEXT("solves"), WLPose::Solve(Rig, In, Local, Pose));
+					const FString Label = FString::Printf(TEXT("%s %s hold %d foot down %s"), Figure, B.Model, Hold, S ? TEXT("right") : TEXT("left"));
+					float Palm = 0.f;
+					for (int32 i = 0; i < 2; ++i)
+					{
+						Palm = FMath::Max(Palm, float(FVector::Dist(Pose[Rig.GripBone[i]].GetLocation(), In.Grip[i])));
+					}
+					// The bike leans about the line of its wheels on the road (LeanPivot); the shoe has to stand there as it
+					// stands in the reference pose, whose sole is at 0
+					const FRotator Lean(0.f, 0.f, WLPhysics::StopLeanDeg(1.f, S));
+					const FTransform Foot = Pose[Rig.Bones[WLPose::FootL + S]] * FTransform(Lean);
+					const FTransform& FootRest = Rest[Rig.Bones[WLPose::FootL + S]];
+					const float BallZ = Lean.RotateVector(At(WLPose::EBone(WLPose::BallL + S))).Z - Rest[Rig.Bones[WLPose::BallL + S]].GetLocation().Z;
+					const float Tilt = FMath::RadiansToDegrees(Foot.GetRotation().AngularDistance(FootRest.GetRotation()));
+					const float Knee = At(WLPose::EBone(WLPose::CalfL + 1 - S)).Y * (S ? -1.f : 1.f);
+					const float Clipped = FVector::Dist(At(WLPose::EBone(WLPose::BallL + 1 - S)), In.Ball[1 - S]);
+					const float StandKnee = Bend(WLPose::EBone(WLPose::ThighL + S), WLPose::EBone(WLPose::CalfL + S), WLPose::EBone(WLPose::FootL + S));
+					AddInfo(FString::Printf(TEXT("%s: palm %.1f cm off, sole %.1f cm over the road, tilted %.0f deg, clipped knee %.1f cm on its side, stand knee %.0f deg, torso %.0f deg"),
+						*Label, Palm, BallZ, Tilt, Knee, StandKnee, WLPose::TorsoDeg(Rig, Pose)));
+					TestTrue(FString::Printf(TEXT("%s: palms on the grips (%.1f cm off)"), *Label, Palm), Palm <= 1.f);
+					const float Elbow = Bend(WLPose::UpperR, WLPose::LowerR, WLPose::HandR);
+					AddInfo(FString::Printf(TEXT("%s: elbow %.0f deg"), *Label, Elbow));
+					TestTrue(FString::Printf(TEXT("%s: soft elbow (%.0f deg)"), *Label, Elbow), Elbow >= 8.f
+						&& Elbow <= (FCString::Strcmp(B.Model, TEXT("bike_damen")) ? 60.f : 100.f)); // high and close, as above
+					TestTrue(FString::Printf(TEXT("%s: the shoe stands on the road (%.1f cm)"), *Label, BallZ), FMath::Abs(BallZ) <= 0.5f);
+					TestTrue(FString::Printf(TEXT("%s: the sole is flat (%.0f deg)"), *Label, Tilt), Tilt <= 3.f);
+					TestTrue(FString::Printf(TEXT("%s: the clipped knee stays on its side (%.1f cm)"), *Label, Knee), Knee >= 8.f);
+					TestTrue(FString::Printf(TEXT("%s: the clipped foot stays on the pedal (%.1f cm off)"), *Label, Clipped), Clipped <= 1.f);
+				}
+			}
+		}
+	}
 	return true;
 }
 
@@ -1224,7 +1525,7 @@ bool FWLPoseContinuityTest::RunTest(const FString& Parameters)
 			{
 				continue;
 			}
-			const FVector Ball = Bike[Rig.Bones[WLPose::BallL + S]].GetLocation();
+			const FVector Ball = FRotator(0.f, 0.f, Lean).RotateVector(Bike[Rig.Bones[WLPose::BallL + S]].GetLocation());
 			TestTrue(*FString::Printf(TEXT("%s, stand %s: the foot is on the road (z %.1f)"), B.Model, *Side, Ball.Z), Ball.Z > 0.f && Ball.Z < 6.f);
 			// 97.8: 10 cm clear of the pedal line, so the stand leg does not lean into the bike
 			TestTrue(*FString::Printf(TEXT("%s, stand %s: the foot is beside the bottom bracket (%.1f, %.1f)"), B.Model, *Side, Ball.X, Ball.Y),
@@ -1280,33 +1581,15 @@ bool FWLPoseContinuityTest::RunTest(const FString& Parameters)
 		{
 			const FString Name = FString::Printf(TEXT("%s action %d"), B.Model, int32(Action));
 			const WLPose::FInput Bar = WLPose::Seated(Rig, B, -UE_HALF_PI);
-			const WLPose::FActionPose P = WLPose::ActionPose(Action, Bar.Hand[1], Bar.GripAlong[1], Bar.GripIn[1], 0.7f);
+			const WLPose::FActionPose P = WLPose::ActionPose(Action, Bar.Hand[1], Bar.GripAlong[1], Bar.GripIn[1], 0.7f,
+				WLPose::VictoryShoulder(Rig, Bar, Local, Bike), WLPose::ArmLength(Rig));
+			WLPose::FGestureClock Clock;
+			Clock.Start(false, Action == WLPose::EAction::Victory);
 			// The IK arm: shoulder to elbow plus elbow to wrist, the lengths the reference pose carries
 			auto SegmentLen = [&](int32 Bone) { return static_cast<float>(Rig.RefLocal[Bone].GetTranslation().Size()); };
 			const float Arm[2] = { SegmentLen(Rig.Bones[WLPose::LowerL]) + SegmentLen(Rig.Bones[WLPose::HandL]),
 				SegmentLen(Rig.Bones[WLPose::LowerR]) + SegmentLen(Rig.Bones[WLPose::HandR]) };
-			// The target input, built per arm the way UpdatePose does it
-			WLPose::FInput Z = Bar;
-			for (int32 i = 0; i < 2; ++i)
-			{
-				if (!P.Arm[i].bUsed)
-				{
-					continue;
-				}
-				Z.Grip[i] += P.Arm[i].Hand - Bar.Hand[i];
-				Z.GripAlong[i] = P.Arm[i].Along;
-				Z.GripIn[i] = P.Arm[i].In;
-				Z.Fingers[i] = P.Fingers;
-				Z.FingerWeight[i] = P.Fingers == WLPose::EFingerPose::Auto ? 0.f : 1.f; // an open hand lets go
-				Z.Hand[i] = P.Arm[i].Hand;
-				Z.ArmPole[i] = P.Arm[i].Pole;
-			}
-			// AWLBike sits the winner up towards 8 degrees; Blend takes that step with the arms
-			if (P.Upright > 0.f)
-			{
-				Z.TorsoPitch = FMath::DegreesToRadians(8.f);
-			}
-			const int32 Frames = FMath::CeilToInt(WLPose::FGestureClock::Fade * 60.f);
+			const int32 Frames = FMath::CeilToInt(Clock.FadeTime * 60.f);
 			FVector LastHand[2], LastPalm[2];
 			TArray<FQuat> LastFinger;
 			LastFinger.SetNumZeroed(Rig.Num());
@@ -1315,7 +1598,9 @@ bool FWLPoseContinuityTest::RunTest(const FString& Parameters)
 			for (int32 Step = 0; Step <= Frames + 6; ++Step)
 			{
 				const float T = FMath::Min(Step / float(Frames), 1.f);
-				const WLPose::FInput In = WLPose::Blend(Bar, Z, T);
+				Clock.Time = T * Clock.FadeTime;
+				WLPose::FInput In = Bar;
+				WLPose::ApplyAction(In, P, Clock.Blend()); // as AWLBike::UpdatePose does
 				if (!TestTrue(*FString::Printf(TEXT("%s at %.0f%% solves"), *Name, T * 100.f), WLPose::Solve(Rig, In, Local, Bike)))
 				{
 					return true;
@@ -1342,6 +1627,13 @@ bool FWLPoseContinuityTest::RunTest(const FString& Parameters)
 						// The target lies within the arm, so the hand really reaches the action
 						const FVector Shoulder = Bike[Rig.Bones[i == 1 ? WLPose::UpperR : WLPose::UpperL]].GetLocation();
 						Reach = FMath::Max(Reach, static_cast<float>(FVector::Dist(Shoulder, In.Hand[i])) / Arm[i]);
+						if (Action == WLPose::EAction::Victory)
+						{
+							// 129.2: the winner's arms are stretched; the target carries the palm's offset, so measure the pose
+							const float Bend = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct((Elbow - Shoulder).GetSafeNormal(), (Hand - Elbow).GetSafeNormal())));
+							TestTrue(*FString::Printf(TEXT("%s side %d: stretched arm (%.0f deg)"), *Name, i, Bend), Bend >= 8.f && Bend <= 40.f);
+							Reach = 0.f;
+						}
 						if (Action == WLPose::EAction::Elbow && i == 1)
 						{
 							const FVector Line = Hand - Shoulder;
@@ -1397,6 +1689,236 @@ bool FWLPoseContinuityTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
+	// 129.3: the movements as the game runs them, at 60 Hz: a change of hold one hand after the other, braking, and the
+	// whole stop and start. The hands lift off and land, nothing jumps
+	for (const WLBikeContacts::FBike& B : WLBikeContacts::Bikes)
+	{
+		const int32 Watched[] = { WLPose::Pelvis, WLPose::Head, WLPose::HandL, WLPose::HandR, WLPose::LowerL, WLPose::LowerR, WLPose::CalfL, WLPose::CalfR, WLPose::BallL, WLPose::BallR };
+		TArray<FVector> Last;
+		// The largest step of the watched bones since the last call
+		auto Moved = [&]()
+		{
+			float Most = 0.f;
+			TArray<FVector> Now;
+			for (const int32 Bone : Watched)
+			{
+				Now.Add(Bike[Rig.Bones[Bone]].GetLocation());
+				Most = Last.Num() ? FMath::Max(Most, float(FVector::Dist(Now.Last(), Last[Now.Num() - 1]))) : 0.f;
+			}
+			Last = Now;
+			return Most;
+		};
+		const int32 Holds = WLPose::PoseCount(B);
+		for (int32 From = 0; From < Holds; ++From)
+		{
+			for (int32 To = 0; To < Holds; ++To)
+			{
+				const WLPose::FInput A = WLPose::Seated(Rig, B, 0.f, 0.f, From), Z = WLPose::Seated(Rig, B, 0.f, 0.f, To);
+				WLPose::FGripClock Clock;
+				Clock.Pose = From;
+				Clock.GoTo(To);
+				Last.Reset();
+				float Most = 0.f, Palm = 0.f, Lift = 0.f, Turned = 0.f;
+				for (int32 Step = 0; From != To && Step <= 60; ++Step)
+				{
+					// Half the changes turn round after 0.4 s
+					if (Step == 24 && (From + To) % 2)
+					{
+						Clock.GoTo(From);
+						Turned = 1.f;
+					}
+					const bool bBack = Turned > 0.f;
+					const WLPose::FInput In = WLPose::ChangeHold(bBack ? Z : A, bBack ? A : Z, Clock.Blend, Clock.bLeftFirst);
+					TestTrue(TEXT("solves"), WLPose::Solve(Rig, In, Local, Bike));
+					Most = FMath::Max(Most, Moved());
+					for (int32 i = 0; i < 2; ++i)
+					{
+						Palm = FMath::Max(Palm, float(FVector::Dist(Bike[Rig.GripBone[i]].GetLocation(), In.Grip[i])));
+						Lift = FMath::Max(Lift, float(FMath::PointDistToLine(In.Grip[i], (Z.Grip[i] - A.Grip[i]).GetSafeNormal(), A.Grip[i])));
+					}
+					Clock.Tick(1.f / 60.f, Clock.Pose, Holds);
+				}
+				if (From != To)
+				{
+					TestTrue(FString::Printf(TEXT("%s hold %d to %d%s: %.1f cm per frame, palm %.1f cm off its way, lifted %.1f cm"), B.Model, From, To,
+						Turned > 0.f ? TEXT(" and back") : TEXT(""), Most, Palm, Lift), Most <= 3.f && Palm <= 1.5f && Lift >= 2.f);
+				}
+			}
+		}
+		for (int32 S = 0; S < 2; ++S)
+		{
+			// The real clock: coasts, brakes to a halt, stands, sets off, breaks the start off after 0.7 s, sets off again.
+			// The first strokes are slow (AWLBike)
+			WLPose::FStopClock Clock;
+			Clock.LastSpeedMps = 6.f;
+			float Crank = WLPose::CoastCrankAngle(0.f, 0.f, false), Speed = 6.f, MostDown = 0.f, MostUp = 0.f, Slide = 0.f, Palm = 0.f, FootOff = 0.f;
+			bool bSeen = false;
+			FVector Road = FVector::ZeroVector;
+			Last.Reset();
+			for (int32 Step = 0; Step < 600; ++Step)
+			{
+				const float Dt = 1.f / 60.f;
+				const bool bPush = (Step >= 300 && Step < 342) || Step >= 440;
+				Speed = FMath::Max(0.f, Speed + (bPush ? 1.2f : Step > 30 ? -5.f : 0.f) * Dt);
+				if (bPush)
+				{
+					Crank -= FMath::Lerp(1.f, 0.4f, Clock.Stop) * 80.f / 60.f * UE_TWO_PI * Dt;
+				}
+				WLPose::FStopClock::FRide Ride;
+				Ride.SpeedMps = Speed;
+				Ride.bNoPush = !bPush;
+				Clock.Tick(Dt, Ride, S, Crank);
+				bSeen |= Clock.bAhead && !Clock.bStopped;
+				WLPose::FPosture P;
+				P.Stop = Clock.Stop;
+				P.Brake = Clock.Brake;
+				P.StandSide = S;
+				P.PushBackCm = Clock.TravelCm;
+				const WLPose::FInput In = WLPose::Riding(Rig, B, Crank, 0.f, 0, P);
+				TestTrue(TEXT("solves"), WLPose::Solve(Rig, In, Local, Bike));
+				const float Move = Moved();
+				(bPush ? MostUp : MostDown) = FMath::Max(bPush ? MostUp : MostDown, Move);
+				for (int32 i = 0; i < 2; ++i)
+				{
+					Palm = FMath::Max(Palm, float(FVector::Dist(Bike[Rig.GripBone[i]].GetLocation(), In.Grip[i])));
+					const float Off = FVector::Dist(Bike[Rig.Bones[WLPose::BallL + i]].GetLocation(), In.Ball[i]);
+					// In the air the stand foot turns on its own line between pedal and road
+					FootOff = FMath::Max(FootOff, i == S ? Off - 1.f : Off);
+				}
+				// The foot on the road does not slide along with the bike for the first 5 cm
+				const FVector Foot = Bike[Rig.Bones[WLPose::BallL + S]].GetLocation() + FVector(Clock.TravelCm, 0.f, 0.f);
+				if (Step == 299 || Step == 439)
+				{
+					TestTrue(FString::Printf(TEXT("%s stand %d: stands before the start (%.2f, %.1f cm)"), B.Model, S, Clock.Stop, Clock.TravelCm), Clock.Stop >= 1.f && Clock.TravelCm <= 0.f);
+					Road = Foot;
+				}
+				else if (bPush && Clock.Stop > WLPose::StopReady && Clock.TravelCm < 5.f)
+				{
+					Slide = FMath::Max(Slide, float(FMath::Abs(Foot.X - Road.X)));
+				}
+			}
+			TestTrue(FString::Printf(TEXT("%s stand %d: the stop is seen coming and ends in the saddle (%.2f)"), B.Model, S, Clock.Stop), bSeen && Clock.Stop <= 0.f);
+			TestTrue(FString::Printf(TEXT("%s stand %d: stop %.1f, start %.1f cm per frame, palms %.1f, feet %.1f cm off, foot slides %.1f cm"), B.Model, S,
+				MostDown, MostUp, Palm, FootOff, Slide), MostDown <= 3.f && MostUp <= 4.f /* the crank alone moves a foot 2.4 cm */ && Palm <= 1.f && FootOff <= 1.f && Slide <= 4.f);
+		}
+	}
+	// 129.3: which hold the brakes and a stop ask for, through the hold's own clock
+	{
+		using EHold = WLBikeContacts::EGripPose;
+		const float Dt = 1.f / 60.f;
+		auto Frame = [&](WLPose::FGripClock& Grip, const WLPose::FStopClock& Stop, int32 Rule)
+		{
+			const int32 Hold = Stop.Hold(EHold::Hood, Grip), From = Grip.From, Pose = Grip.Pose;
+			const float Blend = Grip.Blend;
+			Grip.Lend(Hold >= 0);
+			Grip.Tick(Dt, Hold >= 0 ? Hold : Rule, 3, Hold >= 0);
+			// A new change starts from where the hands are: landed, or on the way back
+			TestTrue(TEXT("no third hold half way"), Grip.Pose == Pose || Blend >= 1.f || Grip.Pose == From);
+		};
+		WLPose::FStopClock Brakes, Stands;
+		Brakes.Brake = 1.f;
+		Stands.Stop = 1.f;
+		WLPose::FGripClock Grip;
+		Grip.HabitLeft = 1000.f;
+		Grip.Habit = 1;
+		Grip.Pose = Grip.From = 2;
+		for (int32 i = 0; i < 180; ++i) { Frame(Grip, Brakes, -1); }
+		TestEqual(TEXT("braking in the drops stays there"), Grip.Pose, 2);
+		for (int32 i = 0; i < 180; ++i) { Frame(Grip, Stands, -1); }
+		TestEqual(TEXT("a stop brings the hands to the hoods, and they stay"), Grip.Pose, 0);
+		// From the drops to the tops, braking half way: back to the drops, then to the hoods for the stop
+		Grip.Pose = 2;
+		Grip.GoTo(1);
+		for (int32 i = 0; i < 20; ++i) { Frame(Grip, {}, 1); }
+		for (int32 i = 0; i < 10; ++i) { Frame(Grip, Brakes, 1); }
+		TestEqual(TEXT("braking on the way out of the drops turns round"), Grip.Pose, 2);
+		for (int32 i = 0; i < 90; ++i) { Frame(Grip, Stands, 1); }
+		TestEqual(TEXT("then the hoods"), Grip.Pose, 0);
+		// The key's choice outlives the brakes, also one made while braking and one that is the hold already
+		WLPose::FGripClock Chosen;
+		Chosen.HabitLeft = 1000.f;
+		Chosen.Choose(3);
+		for (int32 i = 0; i < 90; ++i) { Frame(Chosen, Brakes, -1); }
+		TestEqual(TEXT("braking takes the hands off the tops"), Chosen.Pose, 0);
+		for (int32 i = 0; i < 90; ++i) { Frame(Chosen, {}, -1); }
+		TestTrue(TEXT("the chosen hold comes back"), Chosen.Pose == 1 && Chosen.ChoiceLeft > 170.f);
+		WLPose::FGripClock Same;
+		Same.Habit = 0;
+		Same.HabitLeft = 1000.f;
+		Same.Pose = Same.From = 2;
+		Same.Lend(true);
+		Same.Choose(3); // from the drops on to the hoods
+		Same.Pose = 0;  // where the free hand rides already
+		Same.Lend(false);
+		TestTrue(TEXT("a choice that is the hold already still counts"), Same.Pose == 0 && Same.ChoiceLeft > 170.f);
+		// Slowing down that is no stop: a bend, and a ramp without brakes
+		WLPose::FStopClock Bend, Ramp;
+		float Crank = 0.f, Speed = 8.f;
+		Bend.LastSpeedMps = Ramp.LastSpeedMps = Speed;
+		for (int32 i = 0; i < 30; ++i)
+		{
+			Speed -= 6.f * Dt;
+			WLPose::FStopClock::FRide Ride;
+			Ride.SpeedMps = Speed;
+			Ride.bNoPush = Ride.bForBend = true;
+			Bend.Tick(Dt, Ride, 0, Crank);
+			TestFalse(TEXT("a bend is no stop"), Bend.bAhead);
+			Ride.SpeedMps = 8.f - 1.8f * Dt * (i + 1);
+			Ride.bNoPush = Ride.bForBend = false;
+			Ride.GradePercent = 18.f;
+			Ramp.Tick(Dt, Ride, 0, Crank);
+		}
+		TestTrue(FString::Printf(TEXT("levers in the bend %.2f, none on the ramp %.2f"), Bend.Brake, Ramp.Brake), Bend.Brake > 0.5f && Bend.Stop <= 0.f && Ramp.Brake < 0.1f);
+	}
+	// 129.2: one gesture replaces another half way through its fade: the pose glides, hands and fingers alike
+	for (const WLBikeContacts::FBike& B : WLBikeContacts::Bikes)
+	{
+		const WLPose::FInput Bar = WLPose::Seated(Rig, B, -UE_HALF_PI);
+		const FVector Shoulder = WLPose::VictoryShoulder(Rig, Bar, Local, Bike);
+		auto Applied = [&](WLPose::EAction Action, float Weight)
+		{
+			WLPose::FInput In = Bar;
+			WLPose::ApplyAction(In, WLPose::ActionPose(Action, Bar.Hand[1], Bar.GripAlong[1], Bar.GripIn[1], 0.2f, Shoulder, WLPose::ArmLength(Rig)), Weight);
+			return In;
+		};
+		for (int32 From = 1; From <= WLPose::ActionCount; ++From)
+		{
+			for (int32 To = 1; To <= WLPose::ActionCount; ++To)
+			{
+				for (const float Started : { 0.4f, 1.f })
+				{
+					const WLPose::FInput A = Applied(WLPose::EAction(From), Started), Z = Applied(WLPose::EAction(To), 1.f);
+					const int32 Frames = FMath::RoundToInt(WLPose::FGestureClock::CrossSeconds * 60.f);
+					FVector Last[2];
+					TArray<FTransform> Before;
+					float Hand = 0.f, Finger = 0.f;
+					for (int32 Step = -1; From != To && Step <= Frames + 1; ++Step)
+					{
+						// The frame before is the old gesture alone, the frame after the new one alone
+						const WLPose::FInput In = Step < 0 ? A : Step > Frames ? Z
+							: WLPose::Blend(A, Z, WLPose::FGestureClock::Ease(Step / float(Frames)));
+						TestTrue(TEXT("solves"), WLPose::Solve(Rig, In, Local, Bike));
+						for (int32 i = 0; i < 2; ++i)
+						{
+							const FVector Now = Bike[Rig.Bones[WLPose::HandL + i]].GetLocation();
+							Hand = Step < 0 ? Hand : FMath::Max(Hand, float(FVector::Dist(Now, Last[i])));
+							Last[i] = Now;
+							for (int32 f = 0; f < 5 && Step >= 0; ++f)
+							{
+								for (const int32 Bone : Rig.Finger[i][f])
+								{
+									Finger = FMath::Max(Finger, float(FMath::RadiansToDegrees(Local[Bone].GetRotation().AngularDistance(Before[Bone].GetRotation()))));
+								}
+							}
+						}
+						Before = Local;
+					}
+					TestTrue(FString::Printf(TEXT("%s gesture %d (%.1f) to %d glides: hand %.1f cm, fingers %.1f deg per frame"), B.Model, From, Started, To, Hand, Finger),
+						Hand <= 3.f && Finger <= 15.f);
+				}
+			}
+		}
+	}
 	// 38.10: the drink at 60 Hz, built the way AWLBike::UpdatePose builds it: the right hand leaves the bar,
 	// takes the bottle out of the cage, lifts it to the mouth and puts it back. The bottle is never in the
 	// air — its base sits in the cage or its grip sits in the palm — and no effector jumps more than the
@@ -1413,7 +1935,7 @@ bool FWLPoseContinuityTest::RunTest(const FString& Parameters)
 			{
 				continue;
 			}
-			const WLPose::FInput Bar = WLPose::Seated(Rig, B, -UE_HALF_PI);
+			const WLPose::FInput Bar = WLPose::Seated(Rig, B, -UE_HALF_PI, 0.f, WLPose::FreeHandPose(WLPose::GripKind(B)));
 			const FVector BottleBase(B.BottleX, B.BottleY, B.BottleZ);
 			const FVector BottleAxis = FVector(B.BottleDirX, B.BottleDirY, B.BottleDirZ).GetSafeNormal();
 			const FVector Cage = BottleBase + BottleAxis * WLPose::BottleGrip;

@@ -5,7 +5,7 @@
 # day and power state.
 #   ./Scripts/perf_riders.sh [runs] [A|B|C|ABC]     e.g. ./Scripts/perf_riders.sh 3
 setopt pipefail
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUNS=${1:-3}
 WHICH=${2:-ABC}

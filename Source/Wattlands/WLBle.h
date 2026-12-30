@@ -54,8 +54,13 @@ namespace WLBle
 	// control hangs off the power source's FTMS device.
 	enum class EChannel : uint8 { Power, Cadence, HeartRate };
 
-	// Buttons of the Click remote (2.8); Right/Left act like arrow right/left
-	enum class EButton : uint8 { None, Left, Right };
+	// Buttons of the Click remotes (2.8 v1, 131.1 v2): Left/Right act like arrow left/right. Up/Down are the
+	// arrow keys of the v2 pair, Plus/Minus its + and -, A/B/Y/Z the colored keys of the right pod.
+	enum class EButton : uint8 { None, Left, Right, Up, Down, Plus, Minus, Z, A, B, Y };
+	// 131.1: the v2 frame bit (WLBleParse::EClickBit) behind a button
+	EButton ClickButtonForBit(uint32 ClickBit);
+	// 131.1: the BLE thread records a button edge for the game thread; TakeButton pops the oldest
+	void PushButton(EButton Button);
 
 	const TCHAR* StateName(EState State);
 
@@ -149,7 +154,7 @@ namespace WLBle
 	// 0 = not started, 1 = running/requested, 2 = done, 3 = error or unsupported,
 	// 4 = stop pedaling (trainer wants to spin down)
 	int32 SpinDownState();
-	// Click remote (v1, plain text): scan and receive buttons; needs no power connection
+	// Click remote (v1 plain text and v2 pair): scan and receive buttons; needs no power connection
 	void WatchButtons(bool bWatch);
 	// fetch a pressed button (edge, not held state); None if none is waiting
 	EButton TakeButton();

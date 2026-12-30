@@ -423,6 +423,7 @@ private:
 
 	float DevShotTime = 0.f;
 	float DevHeartRate = -1.f; // -wlhr=<bpm>: simulated pulse for screenshots, -1 = from the sensor
+	float DevStop = -1.f, DevBrake = -1.f, DevHold = -1.f; // 129.3: -wlstopat, -wlbrake, -wlholdat (0..1): hold that moment for screenshots
 	float DevCrankRad = -1.f; // -wlcrank=<deg>: holds the crank there for screenshots, -1 = free
 	int32 DevShotFrames = 0;
 	double DevShotMs[5] = {}; // game, render, RHI, GPU, pose of all riders
@@ -509,6 +510,7 @@ private:
 	int32 RiderHelmetSlot = INDEX_NONE;
 	int32 RiderGlassesSlot = INDEX_NONE;
 	int32 RiderShoesSlot = INDEX_NONE;
+	int32 RiderShortsSlot = INDEX_NONE, RiderSocksSlot = INDEX_NONE; // 129.5
 	int32 RiderHairSlot = INDEX_NONE; // 38.12: Rider_Hair, worn by the short cut and the ponytail alike
 	// 38.12: figure (0 male, 1 female) and hairstyle (0 short, 1 ponytail) of this rider's mesh
 	uint8 RiderFigure = 0;
@@ -544,10 +546,17 @@ private:
 	float WheelAngle = 0.f; // degrees, drives both wheels
 	// 38.8: a rider who stops puts a foot down and leans the bike towards it (Docs/konzept-fahrer.md, stop
 	// sequence). StandSide comes from the rider's seed like the grip habit
-	float StopAlpha = 0.f; // 0 riding ... 1 standing over the bike with a foot on the road
+	WLPose::FStopClock StopClock; // 129.3: with the brakes and the start
 	uint8 StandSide = 0;   // 0 the left foot goes down, 1 the right
 	bool bStandSeeded = false;
 	void TickStop(float DeltaSeconds);
+	bool bBrakeKey = false, bBendBrake = false; // 129.3: what slows the ride: the rider, the limit of a bend
+	bool bCoastBend = false; // 129.2: the cranks rest for a bend, the inner pedal up
+	// 129.2: life (TickLife)
+	WLPose::FLookClock LookClock;
+	WLPose::FStretchClock StretchClock;
+	float LifeTime = 0.f, BreathPhase = 0.f, CoastAlpha = 0.f, HeadYaw = 0.f, HeadRoll = 0.f;
+	void TickLife(float DeltaSeconds);
 	// 23.9: tire tracks on soft ground — one instanced segment per SpacingM of travel, fading over LifeSeconds
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> TrackTrail;
@@ -699,7 +708,7 @@ private:
 	int32 DevGesture = 0;    // -wlgesture=1..5 shows the action permanently (screenshots)
 	TArray<float> DevTurnAt; // 86.3: -wlturn=10,70 — a self-steered test run turns round at these seconds
 	int32 DevTurnLogged = 0; // 86.3: how many of those turns the log has named
-	bool bVictoryArmed = true; // 38.9: the leader's victory on the last 25 m fires once per race
+	bool bVictoryArmed = true; // 38.9: the leader's victory before the line fires once per race
 	int32 DevPose = 0;       // -wlpose=1..3: hold a hand position (screenshots)
 	float DevSteerDeg = 0.f; // 97.3: -wlsteerdeg=8 turns the bar this far and holds it (grip close-ups); 0 = free
 	// if a gesture is already running, the blend stays put (WLPose::FGestureClock::Fade) instead of
@@ -710,9 +719,24 @@ private:
 		{
 			return; // 38.10: the drinking arm is not waving
 		}
-		GestureClock.Start(Gesture != EWLGesture::None);
+		if (Gesture != EWLGesture::None)
+		{
+			GestureFrom = GestureShown;
+			GestureCross = GestureFrom.IsSet() ? 0.f : 1.f;
+		}
+		else
+		{
+			GestureCross = 1.f;
+		}
+		GestureClock.Start(Gesture != EWLGesture::None, New == EWLGesture::Victory);
 		Gesture = New;
 	}
+	// 129.2: the pose last shown with a gesture; one that replaces another glides over from there, also when that one was
+	// itself still on its way. And how far the change has come
+	TOptional<WLPose::FInput> GestureShown, GestureFrom;
+	float GestureCross = 1.f;
+	EWLGesture MissedGesture = EWLGesture::None; // 129.2: a relay rider's, sent while the drink ran here
+	float MissedLeft = 0.f;
 
 	// 38.10: the local activities (Docs/konzept-fahrer.md 3.10): the drink with the bottle off the down tube
 	// and the shake of a hanging arm. The plan is the rider's own (WLPose::FActivityClock); the keys start one
@@ -720,8 +744,13 @@ private:
 	WLPose::EActivity Activity = WLPose::EActivity::None; // the clock's, mirrored for the pose
 	float ActivityLeanMax = -1.f; // rad the reach needs, measured once from the seated pose
 	TArray<FTransform> PoseScratch, PoseScratchBike; // the pose without the activity, for the shoulder and mouth
-	int32 DevActivity = 0; // -wlactivity=1 drink, 2 shake: runs it at once (screenshots)
+	int32 DevActivity = 0; // -wlactivity=1 drink, 2 shake, 3 wipe: runs it at once (screenshots)
+	WLPose::EActivity WantedActivity = WLPose::EActivity::None; // 129.2: the key's, until it fits
+	float WantedLeft = 0.f;
+	bool bActivityAllowed = false; // 129.2: of the last frame, for TickGrip
+	bool bWishFits = false;        // 129.2: the ride leaves room for the key's drink but for the hands
 	void StartActivity(WLPose::EActivity New);
+	void BeginActivity(WLPose::EActivity New);
 	void TickActivity(float DeltaSeconds, float FtpW);
 
 	// Photo mode (4.6): free camera with the world stopped, depth of field on the rider

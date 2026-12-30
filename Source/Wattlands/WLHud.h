@@ -42,7 +42,9 @@ public:
 		// 50.2: the HUD page - the mode whose elements are listed, the main switch and one row per element
 		HudRideMode, HudMaster, HudElement, HudReset, SteerMode,
 		// 114.2: anonymous start ping switch (display tab) and the "new version" row of the mode page
-		Statistics, Update };
+		Statistics, Update,
+		// info row: the running app version (ProjectVersion), not selectable
+		Version };
 	static constexpr int32 MaxMenuRows = 15; // row cells the widget builds; longer lists scroll into view
 	static constexpr int32 GarageRows = MaxMenuRows; // the widget builds this many row cells; a bigger window leaves rows unreachable
 	// 24.9: the workout picker shows fewer rows while the category strip sits above the list
@@ -51,6 +53,9 @@ public:
 	static constexpr int32 DeviceRows = MaxMenuRows - 4;
 	// Settings (18.3): five tabs as in the draft, each with its own rows; the garage is one of them
 	static constexpr int32 SettingsTabCount = 5;
+	// 27.12.2026: workout basis limits in percent of FTP; below 10 % is pointless
+	static constexpr int32 WorkoutPercentMin = 10;
+	static constexpr int32 WorkoutPercentMax = 200;
 	static const TCHAR* SettingsTabName(int32 Tab);
 	// Gear: in the garage the index into WLGear::Catalog(), in the world picker the world index, on the routes page the
 	// route index, in the rides menu the index into HistoryRides, in the workout picker the index into Workouts, otherwise INDEX_NONE
@@ -138,10 +143,17 @@ public:
 		bool bWorkoutSearch = false; // the workout search field takes H as a letter
 		bool bPowerUp = false;      // a power-up is in the bag
 		bool bGrip = false;         // the bike has more than one hand position (38.6)
-		bool bActivity = false;     // a drink or a shake is running: the other one waits (38.10)
+		bool bActivity = false;     // a drink, a shake or a wipe is running: no gesture (38.10)
 		bool bGesture = false;      // a gesture runs: a drink or a shake waits as well (38.10)
+		bool bErg = false;          // 131.1: ERG holds the target watts right now (ErgApplied > 0), so the gear does nothing
 	};
 	static bool RideActionEnabled(ERideAction Id, const FRideState& State);
+	// 131.1: the Click remote's up/down (and + / -) shift gears only while ERG does not hold the watts
+	static bool ClickGearEnabled(const FRideState& State);
+	// 131.1: Click remote buttons as menu keys: arrows navigate, A confirms (Enter), B goes back (Escape)
+	enum EClickMenuKey : uint8 { ClickMenuUp = 1, ClickMenuDown = 2, ClickMenuLeft = 4, ClickMenuRight = 8,
+		ClickMenuA = 16, ClickMenuB = 32 };
+	static uint8 ClickMenuKeyMask(const FKey& Key);
 	static TArray<FRideAction> RideActionsFor(const FRideState& State);
 	TArray<FRideAction> RideActions() const;
 	// Apply an action; false = unknown or not available right now
@@ -179,7 +191,7 @@ public:
 	static bool WorkoutButtonEnabled(EWorkoutButton Button, const FRideState& State);
 	static constexpr int32 ChipCount = 9;
 	static constexpr int32 CameraViewCount = 8;
-	static constexpr int32 GestureCount = WLPose::ActionCount + WLPose::ActivityCount; // 38.9/38.10: the five gestures and the drink and the shake
+	static constexpr int32 GestureCount = WLPose::ActionCount + 2; // 38.9/38.10: the five gestures, the drink and the shake; the wipe comes by itself (129.5)
 	static constexpr float PopupSeconds = 4.f; // a dropup closes by itself after this
 	static constexpr float HoldDelay = 0.5f;   // hold a chip this long, then it repeats
 	static constexpr float HoldEvery = 0.15f;  // repeat interval while held
@@ -209,6 +221,11 @@ private:
 	friend class FWLHudPagesTest; // tech debt #1: builds the rows of every page
 
 	void TickMenu(APlayerController* PC);
+	// 131.1: the key was pressed on keyboard/gamepad or by a Click button collected for this menu frame
+	bool MenuKeyDown(APlayerController* PC, const FKey& Key) const;
+	// 130.3: content pack gate: fetch index, download missing packs, retry on Enter
+	void TickContentGate();
+	int64 ContentDoneBytes() const;
 	// Tech debt #1: the selected row acts in one of these; each returns false for a row of another group
 	bool ActivateFlowRow(APlayerController* PC, const TArray<FMenuRow>& Rows, int32 Dir, bool bEnter);
 	bool ActivateProfileRow(APlayerController* PC, const TArray<FMenuRow>& Rows, int32 Dir, bool bEnter);
@@ -333,6 +350,10 @@ private:
 	void DoWorkoutButton(EWorkoutButton Button);
 	// Loading screen: name of the target world, visible until LoadingUntil
 	FString LoadingWorld;
+	// 130.3: content pack gate before the menu (app + packs, first start or newer packs)
+	bool bContentGate = false;
+	bool bContentFailed = false;
+	int64 ContentTotalBytes = -1; // missing bytes when the index arrived, -1 until then
 	float LoadingUntil = 0.f;
 	bool bLoadingLevel = false;  // the displayed world is loaded, its route is in the text
 	bool bLoadPending = false;   // OpenLevel is scheduled for the next frame
@@ -357,6 +378,10 @@ private:
 	int32 RideStartXp = 0;          // XP at start, for the experience row in the summary
 	float DevSummaryAt = -1.f;      // -wlsummary=<seconds>: ride that long, then show the summary
 	bool bDevSummary = false;       // opened via -wlsummary: the world keeps running for the screenshot
+	// 130.6: -wlworldpack=<Map>[:N] selects that world on the worlds page and presses Enter N times (pack test)
+	FString DevWorldPack;
+	int32 DevWorldPackPresses = 1;
+	int32 DevWorldPackPressed = 0;
 	float RaceResultsAt = -1.f;     // race (8.4): world time at which the results list opens
 	float OnlineRaceGun = -1.f;     // 11.5: world time of the relay's gun, -1 = no round lined up yet
 	bool bDevRaceStarted = false;   // -wlraceonline: started once the relay had a session
@@ -417,7 +442,8 @@ private:
 	TSet<FString> LowBatteryWarned;
 	float NextLowBatteryCheck = 0.f;
 	bool bErg = true;                // E: ERG (trainer holds target watts) or SIM (grade and gear)
-	int32 WorkoutPercent = 100;      // 35.2: Up/Down move the workout basis (FTP) live, 90 … 110 %
+	uint8 ClickMenuKeys = 0;         // 131.1: Click buttons collected for the open menu this frame (EClickMenuKey)
+	int32 WorkoutPercent = 100;      // 35.2: Up/Down move the workout basis (FTP) live, 10 … 200 %
 	float HeartAdjust = 0.f;         // 88.1: W the heart-rate ERG adds to the estimate of a pulse step (whole session)
 	WLWorkout::FErgRamp ErgRamp;     // 106.25: ramp + standstill guard between target and trainer
 	float ErgApplied = 0.f;          // 106.25: W last handed to the trainer (HUD header of a pulse step)

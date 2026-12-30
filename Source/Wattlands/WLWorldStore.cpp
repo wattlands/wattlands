@@ -18,36 +18,8 @@
 #include "ShaderCodeLibrary.h"
 #include "WLNet.h"
 #include "WLSaveFile.h"
-#include <atomic>
-
-THIRD_PARTY_INCLUDES_START
-#include <openssl/sha.h>
-THIRD_PARTY_INCLUDES_END
 
 // ---- pure part ----
-
-WLWorldStore::FSha256::FSha256()
-	: Context(new SHA256_CTX)
-{
-	SHA256_Init(static_cast<SHA256_CTX*>(Context));
-}
-
-WLWorldStore::FSha256::~FSha256()
-{
-	delete static_cast<SHA256_CTX*>(Context);
-}
-
-void WLWorldStore::FSha256::Update(const uint8* Data, int64 Bytes)
-{
-	SHA256_Update(static_cast<SHA256_CTX*>(Context), Data, size_t(Bytes));
-}
-
-FString WLWorldStore::FSha256::FinalHex()
-{
-	uint8 Digest[SHA256_DIGEST_LENGTH];
-	SHA256_Final(Digest, static_cast<SHA256_CTX*>(Context));
-	return BytesToHex(Digest, SHA256_DIGEST_LENGTH).ToLower();
-}
 
 const TCHAR* WLWorldStore::StateName(EState State)
 {
@@ -61,86 +33,6 @@ const TCHAR* WLWorldStore::StateName(EState State)
 	case EState::Failed: return TEXT("Failed");
 	default: return TEXT("Unknown");
 	}
-}
-
-bool WLWorldStore::ValidFileName(const FString& Name)
-{
-	if (Name.IsEmpty() || Name.Len() > 128 || Name[0] == TEXT('.'))
-	{
-		return false;
-	}
-	for (const TCHAR C : Name)
-	{
-		if (C >= 128 || (!FChar::IsAlnum(C) && C != TEXT('_') && C != TEXT('.') && C != TEXT('-')))
-		{
-			return false;
-		}
-	}
-	const FString Ext = FPaths::GetExtension(Name);
-	return Ext == TEXT("pak") || Ext == TEXT("ucas") || Ext == TEXT("utoc");
-}
-
-bool WLWorldStore::ParseFiles(const FJsonObject& Entry, TArray<FFile>& Out, FString& Error)
-{
-	const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
-	if (!Entry.TryGetArrayField(TEXT("files"), List) || List->IsEmpty())
-	{
-		Error = TEXT("no files");
-		return false;
-	}
-	TArray<FFile> Files;
-	int32 Paks = 0;
-	for (const TSharedPtr<FJsonValue>& Value : *List)
-	{
-		const TSharedPtr<FJsonObject>* Object = nullptr;
-		FFile File;
-		double Size = 0.0;
-		if (!Value.IsValid() || !Value->TryGetObject(Object) || !(*Object)->HasTypedField<EJson::String>(TEXT("name"))
-			|| !(*Object)->HasTypedField<EJson::Number>(TEXT("size")) || !(*Object)->HasTypedField<EJson::String>(TEXT("sha256")))
-		{
-			Error = TEXT("a file needs name, size and sha256");
-			return false;
-		}
-		(*Object)->TryGetStringField(TEXT("name"), File.Name);
-		(*Object)->TryGetNumberField(TEXT("size"), Size);
-		(*Object)->TryGetStringField(TEXT("sha256"), File.Sha256);
-		if (!ValidFileName(File.Name))
-		{
-			Error = FString::Printf(TEXT("file name \"%s\" is not a pak set file"), *File.Name);
-			return false;
-		}
-		if (Files.ContainsByPredicate([&](const FFile& F) { return F.Name.Equals(File.Name, ESearchCase::IgnoreCase); }))
-		{
-			Error = FString::Printf(TEXT("%s listed twice"), *File.Name);
-			return false;
-		}
-		// Written as "inside", so a NaN fails too
-		if (!(Size >= 1.0 && Size <= double(MaxFileBytes)) || Size != FMath::FloorToDouble(Size))
-		{
-			Error = FString::Printf(TEXT("%s: size is not a whole number of bytes up to 16 GB"), *File.Name);
-			return false;
-		}
-		File.Size = int64(Size);
-		bool bHex = File.Sha256.Len() == 64;
-		for (const TCHAR C : File.Sha256)
-		{
-			bHex &= (C >= TEXT('0') && C <= TEXT('9')) || (C >= TEXT('a') && C <= TEXT('f'));
-		}
-		if (!bHex)
-		{
-			Error = FString::Printf(TEXT("%s: sha256 is not 64 lower-case hex digits"), *File.Name);
-			return false;
-		}
-		Paks += File.Name.EndsWith(TEXT(".pak"));
-		Files.Add(MoveTemp(File));
-	}
-	if (Paks != 1)
-	{
-		Error = TEXT("a world is one pak set: exactly one .pak");
-		return false;
-	}
-	Out = MoveTemp(Files);
-	return true;
 }
 
 bool WLWorldStore::ParseIndex(const FString& Json, TArray<FOffer>& Out, FString& Error)
@@ -246,38 +138,13 @@ bool WLWorldStore::CanRemove(const FString& Id, const FString& LoadedPackage)
 	return !LoadedPackage.StartsWith(FString::Printf(TEXT("/%s/"), *Id), ESearchCase::IgnoreCase);
 }
 
-bool WLWorldStore::FinishFile(const FString& Final, int64 Received, const FString& Sha256, const FFile& Expected, FString& Error)
-{
-	Error.Reset();
-	if (Received != Expected.Size)
-	{
-		Error = FString::Printf(TEXT("%s: %lld bytes, the index says %lld"), *Expected.Name, Received, Expected.Size);
-	}
-	else if (!Sha256.Equals(Expected.Sha256, ESearchCase::CaseSensitive))
-	{
-		Error = FString::Printf(TEXT("%s: sha256 %s, the index says %s"), *Expected.Name, *Sha256, *Expected.Sha256);
-	}
-	if (!WLSaveFile::Commit(Error.IsEmpty(), Final) && Error.IsEmpty())
-	{
-		Error = FString::Printf(TEXT("%s: could not be moved into place"), *Expected.Name);
-	}
-	return Error.IsEmpty();
-}
-
 // ---- the store ----
 
 struct UWLWorldStore::FJob
 {
 	WLWorldStore::FOffer Offer;
 	FString Folder;
-	FString HttpBase;
-	int32 Index = 0;   // file in Offer.Files being fetched
-	int64 Done = 0;    // bytes of the files before it
-	int64 Total = 0;
-	// Written by the HTTP thread while one file streams, read by the game thread once it completed
-	TUniquePtr<FArchive> Writer;
-	TUniquePtr<WLWorldStore::FSha256> Hash;
-	std::atomic<int64> Received { 0 };
+	TSharedPtr<WLDownloads::FJob, ESPMode::ThreadSafe> Transfer;
 };
 
 FString UWLWorldStore::RunningBase()
@@ -312,7 +179,11 @@ void UWLWorldStore::Initialize(FSubsystemCollectionBase& Collection)
 void UWLWorldStore::Deinitialize()
 {
 	FWorldDelegates::OnPreWorldInitialization.Remove(WorldInitHandle);
-	Job.Reset(); // a running request completes into a weak pointer and does nothing
+	if (Job.IsValid() && Job->Transfer.IsValid())
+	{
+		Job->Transfer->Cancel(); // stops the request; its callback finds no store and the temp file is dropped
+	}
+	Job.Reset();
 	Super::Deinitialize();
 }
 
@@ -377,36 +248,15 @@ void UWLWorldStore::ScanAndMount()
 
 bool UWLWorldStore::Mount(const FWLWorld& World)
 {
-	// The pak file system exists in a packaged game; an editor build has it only with -UsePaks
-	if (!FCoreDelegates::MountPak.IsBound())
-	{
-		UE_LOG(LogTemp, Warning, TEXT("WL store: %s not mounted: no pak file system (an editor build without -UsePaks)"), *World.Map);
-		return false;
-	}
 	const FString Folder = WLWorlds::InstallRoot() / World.Map / FString::FromInt(World.Version);
-	TArray<FString> Names;
-	IFileManager::Get().FindFiles(Names, *(Folder / TEXT("*.pak")), true, false);
+	// Order 0, below the base's paks: a world adds files, it never replaces one of the base. The pak keeps
+	// the mount point it was cooked with (../../../Wattlands/Plugins/Worlds/<Id>/Content/…); its IoStore
+	// container (.utoc/.ucas next to it) is mounted with it.
 	TArray<FString> Paks;
-	for (const FString& Name : Names)
+	FString Why;
+	if (!WLDownloads::MountPakSet(Folder, Paks, Why))
 	{
-		// Order 0, below the base's paks: a world adds files, it never replaces one of the base. The pak keeps
-		// the mount point it was cooked with (../../../Wattlands/Plugins/Worlds/<Id>/Content/…); its IoStore
-		// container (.utoc/.ucas next to it) is mounted with it.
-		const FString Path = Folder / Name;
-		if (!FCoreDelegates::MountPak.Execute(Path, 0))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("WL store: %s: %s did not mount"), *World.Map, *Name);
-			for (const FString& Done : Paks)
-			{
-				FCoreDelegates::OnUnmountPak.Execute(Done);
-			}
-			return false;
-		}
-		Paks.Add(Path);
-	}
-	if (Paks.IsEmpty())
-	{
-		UE_LOG(LogTemp, Warning, TEXT("WL store: %s: no .pak in %s"), *World.Map, *Folder);
+		UE_LOG(LogTemp, Warning, TEXT("WL store: %s not mounted: %s"), *World.Map, *Why);
 		return false;
 	}
 	// The package root /<Id>/ on the content folder the pak brings: what the plugin manager does for a content
@@ -439,13 +289,7 @@ void UWLWorldStore::Unmount(const FString& Id)
 		FShaderCodeLibrary::CloseLibrary(Id);
 	}
 	FPackageName::UnRegisterMountPoint(FString::Printf(TEXT("/%s/"), *Id), WLWorlds::ContentDir(Id));
-	for (const FString& Pak : Mount->Paks)
-	{
-		if (FCoreDelegates::OnUnmountPak.IsBound())
-		{
-			FCoreDelegates::OnUnmountPak.Execute(Pak);
-		}
-	}
+	WLDownloads::UnmountPakSet(Mount->Paks);
 	Mounted.Remove(Id);
 	UE_LOG(LogTemp, Display, TEXT("WL store: %s unmounted"), *Id);
 }
@@ -523,7 +367,7 @@ WLWorldStore::EState UWLWorldStore::GetState(const FString& Id) const
 
 float UWLWorldStore::GetProgress() const
 {
-	return Job.IsValid() && Job->Total > 0 ? float(double(Job->Done + Job->Received.load()) / double(Job->Total)) : 0.f;
+	return Job.IsValid() && Job->Transfer.IsValid() ? Job->Transfer->GetProgress() : 0.f;
 }
 
 bool UWLWorldStore::Download(const FString& Id)
@@ -539,92 +383,41 @@ bool UWLWorldStore::Download(const FString& Id)
 	}
 	Job = MakeShared<FJob, ESPMode::ThreadSafe>();
 	Job->Offer = *Offer;
-	Job->HttpBase = WLWorldStore::SourceBase(FCommandLine::Get());
 	Job->Folder = WLWorlds::InstallRoot() / Id / FString::FromInt(Offer->World.Version);
+	const FString HttpBase = WLWorldStore::SourceBase(FCommandLine::Get());
+	TArray<FString> Urls;
 	for (const WLWorldStore::FFile& File : Offer->Files)
 	{
-		Job->Total += File.Size;
+		Urls.Add(FString::Printf(TEXT("%s/worlds/%s/%d/%s"), *HttpBase, *Offer->World.Map, Offer->World.Version, *File.Name));
 	}
+	Job->Transfer = MakeShared<WLDownloads::FJob, ESPMode::ThreadSafe>(Job->Folder, Offer->Files, MoveTemp(Urls));
 	FailedIds.Remove(Id);
 	IFileManager::Get().MakeDirectory(*Job->Folder, true);
 	UE_LOG(LogTemp, Display, TEXT("WL store: downloading %s v%d, %d files, %lld bytes"), *Id, Offer->World.Version,
-		Offer->Files.Num(), Job->Total);
-	StartFile();
-	return Job.IsValid(); // StartFile fails at once on a full disk, and Fail has dropped the job then
-}
-
-void UWLWorldStore::StartFile()
-{
-	const WLWorldStore::FFile& File = Job->Offer.Files[Job->Index];
-	const FString Temp = WLSaveFile::TempPath(Job->Folder / File.Name);
-	Job->Writer.Reset(IFileManager::Get().CreateFileWriter(*Temp));
-	Job->Hash = MakeUnique<WLWorldStore::FSha256>();
-	Job->Received = 0;
-	if (!Job->Writer)
-	{
-		Fail(FString::Printf(TEXT("cannot write %s"), *Temp));
-		return;
-	}
-	const TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
-	Request->SetURL(FString::Printf(TEXT("%s/worlds/%s/%d/%s"), *Job->HttpBase, *Job->Offer.World.Map,
-		Job->Offer.World.Version, *File.Name));
-	Request->SetVerb(TEXT("GET"));
-	// No total timeout (the engine's default is none): a big pak may take long. Connect and activity keep
-	// their 30 s, so a relay that stops sending ends the request.
-	const TSharedPtr<FJob, ESPMode::ThreadSafe> Running = Job;
-	const int64 Size = File.Size;
-	// On the HTTP thread: straight to disk and into the hash, never the whole file in memory. More bytes than
-	// the index says end the request.
-	Request->SetResponseBodyReceiveStreamDelegateV2(FHttpRequestStreamDelegateV2::CreateLambda([Running, Size](void* Ptr, int64& Length)
-	{
-		if (Running->Received.load() + Length > Size)
-		{
-			Length = 0;
-			return;
-		}
-		Running->Writer->Serialize(Ptr, Length);
-		if (Running->Writer->IsError())
-		{
-			Length = 0;
-			return;
-		}
-		Running->Hash->Update(static_cast<const uint8*>(Ptr), Length);
-		Running->Received += Length;
-	}));
+		Offer->Files.Num(), Job->Transfer->GetTotal());
 	TWeakObjectPtr<UWLWorldStore> Self(this);
-	Request->OnProcessRequestComplete().BindLambda([Self, Running](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+	const TWeakPtr<FJob, ESPMode::ThreadSafe> WeakJob = Job;
+	Job->Transfer->OnFinished = [Self, WeakJob](bool bOk, const FString& Error)
 	{
-		// A removed or replaced job completes into nothing
-		if (Self.IsValid() && Self->Job == Running)
+		// A removed or replaced job completes into nothing; weak, so the job does not hold itself alive
+		if (Self.IsValid() && Self->Job.IsValid() && Self->Job == WeakJob.Pin())
 		{
-			Self->FileDone(bConnected, Response.IsValid() ? Response->GetResponseCode() : 0);
+			Self->TransferDone(bOk, Error);
 		}
-	});
-	Request->ProcessRequest();
+	};
+	if (!Job->Transfer->Start())
+	{
+		Fail(Job->Transfer->GetError());
+		return false;
+	}
+	return true;
 }
 
-void UWLWorldStore::FileDone(bool bConnected, int32 Status)
+void UWLWorldStore::TransferDone(bool bOk, const FString& Error)
 {
-	const WLWorldStore::FFile File = Job->Offer.Files[Job->Index];
-	const FString Final = Job->Folder / File.Name;
-	Job->Writer.Reset(); // closes the file
-	const FString Hash = Job->Hash->FinalHex();
-	FString Error;
-	if (!bConnected || Status != 200)
-	{
-		WLSaveFile::Commit(false, Final); // drops the temp file
-		Fail(FString::Printf(TEXT("%s: HTTP %d"), *File.Name, Status));
-		return;
-	}
-	if (!WLWorldStore::FinishFile(Final, Job->Received.load(), Hash, File, Error))
+	if (!bOk)
 	{
 		Fail(Error);
-		return;
-	}
-	Job->Done += File.Size;
-	if (++Job->Index < Job->Offer.Files.Num())
-	{
-		StartFile();
 		return;
 	}
 	// world.json last: ScanInstalled sees a version folder only once its whole set is there

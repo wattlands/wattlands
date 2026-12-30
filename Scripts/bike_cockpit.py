@@ -61,12 +61,15 @@ def build_cockpit(bars, stem_end, bar_width, bar_sweep, mats, detail="low", slug
         cockpit.append(sweep("BarTop", [(-BAR_WIDTH, y_bar, STEM_END[1]), (BAR_WIDTH, y_bar, STEM_END[1])], 0.022, 0.022, black, segments=12))
         for side in (-1, 1):
             tag = "L" if side < 0 else "R"
-            x = side * 0.095
-            extension = [(x, y_bar, STEM_END[1] + 0.010), (x, y_bar + 0.180, STEM_END[1] + 0.020),
-                         (x, y_bar + 0.330, STEM_END[1] + 0.060), (x, y_bar + 0.360, STEM_END[1] + 0.110)]
-            cockpit.append(sweep("Extension" + tag, extension, 0.018, 0.018, black, segments=10))
-            cockpit.append(box("ArmRest" + tag, (x, y_bar + 0.090, STEM_END[1] + 0.020), (0.020, 0.070, 0.030), black))
-            cockpit.append(box("ArmPad" + tag, (x, y_bar + 0.090, STEM_END[1] + 0.038), (0.085, 0.150, 0.016), black))
+            # 128.3: the same extension and pad as the other levels, or the bar jumps at the switch
+            ctrl = [Vector((side * p[0], p[1], p[2])) for p in bike_bars.ext_ctrl(STEM_END)]
+            ctrl.append(ctrl[-1] + (ctrl[-1] - ctrl[-2]).normalized() * SHIFTER[1])
+            cockpit.append(sweep("Extension" + tag, [tuple(p) for p in ctrl], 0.018, 0.018, black, segments=10))
+            y0, y1 = bike_bars.PAD_SPAN
+            mid, slope = 0.5 * (y0 + y1), bike_bars.PAD_RISE
+            cockpit.append(box("ArmPad" + tag, (side * EXT_X, STEM_END[0] + bike_bars.PAD_AT[0] + mid,
+                                                STEM_END[1] + bike_bars.PAD_AT[1] + slope * mid - 0.008),
+                               (0.080, y1 - y0, 0.016), black, rotation=(math.atan(slope), 0.0, 0.0)))
             # bullhorn end of the base bar, where the hands rest out of the aero position
             cockpit.append(sweep("Horn" + tag, [(side * BAR_WIDTH, y_bar - 0.004, STEM_END[1]),
                                                  (side * BAR_WIDTH, y_bar + bar_sweep, STEM_END[1] + 0.015)],
@@ -481,7 +484,7 @@ def _aero_stem(K, mat, high, head=(0.046, 0.068), clamp=False, cover=None):
     takes its own material when given, so the time trial's white frame can keep a white cover under a black stem."""
     n = 28 if high else 12
     a = STEER_AXIS
-    C = HEAD + a * 0.020
+    C = HEAD + a * (0.014 if clamp else 0.020)  # 128.3: the time trial bar sits low, a high stem would stand up as a block
     # the cover continues the head tube's outline up to the stem, a rounded lip at its top
     parts = [_tube("HeadsetCover", [HEAD - a * 0.004, HEAD + a * 0.007, HEAD + a * 0.011], mat if cover is None else cover,
                    lambda i, s: _head_section(n, head[0], head[1], (0.0012, 0.0012, -0.003)[i]), Y, ends=(0.0, 0.002))]
@@ -489,9 +492,9 @@ def _aero_stem(K, mat, high, head=(0.046, 0.068), clamp=False, cover=None):
     rear, front = C - d * 0.012, K + d * (0.010 if clamp else 0.014)  # the front runs into the wing up to its leading edge
     m = 10 if high else 5
     body = [rear.lerp(front, k / m) for k in range(m + 1)]
-    taper = 0.006 if clamp else 0.0105  # the time trial stem stays deep enough to wrap the base bar
+    deep, taper = (0.016, 0.003) if clamp else (0.019, 0.0105)  # the time trial stem stays deep enough to wrap the base bar
     parts.append(_tube("StemBody", body, mat,
-                       lambda i, s: _se(n, 0.020 - 0.0025 * i / m, 0.019 - taper * (i / m) ** 1.3, p=3.2), Z,
+                       lambda i, s: _se(n, 0.020 - 0.0025 * i / m, deep - taper * (i / m) ** 1.3, p=3.2), Z,
                        ends=(0.009, 0.010 if clamp else 0.0)))
     return parts
 
@@ -600,18 +603,23 @@ def _tt_cockpit(stem_end, W, sweep, mats, high):
                        lambda i, s: _se(10 if high else 6, *bike_bars.PADDLE_SECTION, p=3.0), Z, ends=(0.0, 0.003)))
     # arm rest: clamp block on the extension, cup and pad
     nt, na = (16, 24) if high else (7, 12)
-    # extension clamp on the base bar, holding the extension's rounded rear end
-    right.append(_pad("ExtClampR", x, yb - 0.024, yb + 0.032, 0.0165, z0 - 0.013, z0 + 0.026, 0.0, black, nt, na, 4.0))
-    # 38.6: the pad top sits 2.1 cm over the stem end: the rider's elbow rests there at the 8 degree aero
-    # torso (the height is a contact of the pose, WLBikeContacts::Bikes PadZ, checked by Wattlands.Pose.Fit)
-    right.append(_pad("ArmBracketR", x, yb + 0.062, yb + 0.118, 0.016, z0 - 0.022, z0 + 0.006, 0.0, black, nt, na, 4.0))
-    right.append(_pad("ArmCupR", x, yb + 0.022, yb + 0.158, 0.0445, z0 + 0.003, z0 + 0.015, -0.004, black, nt, na, 3.0))
-    right.append(_pad("ArmPadR", x, yb + 0.028, yb + 0.152, 0.038, z0 + 0.009, z0 + 0.021, 0.004, black, nt, na, 2.6))
+    # extension clamp on the base bar; its top follows the pad and stays inside the cup
+    right.append(_pad("ExtClampR", x, yb - 0.024, yb + 0.032, 0.0165, z0 - 0.016, z0 + 0.013, 0.0, black, nt, na, 4.0,
+                      (bike_bars.PAD_RISE, yb)))
+    # The rider's elbow rests on the pad's top (a contact of the pose, WLBikeContacts::Bikes PadZ, checked by
+    # Wattlands.Pose.Fit). 128.3: the pad lies along the rising forearm, its elbow end behind the base bar
+    yp, top = stem_end[0] + bike_bars.PAD_AT[0], z0 + bike_bars.PAD_AT[1]
+    y0, y1 = yp + bike_bars.PAD_SPAN[0], yp + bike_bars.PAD_SPAN[1]
+    rise = (bike_bars.PAD_RISE, yp)
+    right.append(_pad("ArmBracketR", x, yp - 0.010, yb + 0.010, 0.016, top - 0.040, top - 0.014, 0.0, black, nt, na, 4.0, rise))
+    right.append(_pad("ArmCupR", x, y0 - 0.006, y1 + 0.006, 0.0445, top - 0.018, top - 0.006, -0.004, black, nt, na, 3.0, rise))
+    right.append(_pad("ArmPadR", x, y0, y1, 0.038, top - 0.012, top, 0.004, black, nt, na, 2.6, rise))
     return parts + _both(right)
 
 
-def _pad(name, cx, y0, y1, hw, z_bot, z_top, dish, mat, nt, na, p):
-    """Rounded block along Y (arm pads, cups, brackets); dish > 0 hollows the top, < 0 raises its rim."""
+def _pad(name, cx, y0, y1, hw, z_bot, z_top, dish, mat, nt, na, p, rise=(0.0, 0.0)):
+    """Rounded block along Y (arm pads, cups, brackets); dish > 0 hollows the top, < 0 raises its rim. rise = (slope, y):
+    the block climbs forwards by that slope, its heights hold at y."""
     rings = []
     for k in range(nt):
         f = 0.5 - 0.5 * math.cos(math.pi * k / (nt - 1))
@@ -619,7 +627,7 @@ def _pad(name, cx, y0, y1, hw, z_bot, z_top, dish, mat, nt, na, p):
         e = min(f, 1.0 - f) * (y1 - y0) / 0.02
         g = math.sqrt(max(1.0 - (1.0 - min(e, 1.0)) ** 2, 0.0)) * 0.75 + 0.25
         w = hw * g
-        zm = 0.5 * (z_top + z_bot)
+        zm = 0.5 * (z_top + z_bot) + rise[0] * (y - rise[1])
         h = 0.5 * (z_top - z_bot) * (0.6 + 0.4 * g)
         ring = []
         for u, v in _se(na, w, h, p=p):

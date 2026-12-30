@@ -74,7 +74,9 @@ bool UWLProfile::RestoreFromBackup(UWLProfile& Profile, const FString& Ini)
 	}
 	// ponytail: only the profile comes back; engine sections of a lost ini (window, scalability) start at
 	// their defaults
-	Profile.LoadConfig(nullptr, *BackupPath(Ini));
+	// 116.1: UE 5.9 looks the file up in GConfig under the path given here for every property; a relative
+	// path misses the entry (keyed by the normalized path) and can read another cached file instead
+	Profile.LoadConfig(nullptr, *FConfigCacheIni::NormalizeConfigIniPath(BackupPath(Ini)));
 	UE_LOG(LogTemp, Warning, TEXT("WL profile: %s has no profile, restored from %s"), *Ini, *BackupPath(Ini));
 	return true;
 }

@@ -135,7 +135,7 @@ Handgelenk-Ziel der Sitzfigur, damit die Handfläche auf dem Griff liegt statt h
 zeichnete sie drei Zentimeter davor. Für Oberlenker, Unterlenker und Aero hält der Header zusätzlich bis
 zu zwei weitere Handpositionen je Rad samt Rumpfwinkel; `--selftest` prüft, dass jede davon in
 Armreichweite der Figur liegt (die Aero-Hand greift am Schalter an der Spitze der Erweiterung; der Fit misst
-die Auflage an einem Punkt 7 cm vor dem Vorbauende, die Auflage selbst ist 12,4 cm lang).
+die Auflage an einem Punkt 6 cm hinter dem Vorbauende (`PAD_AT`), die Auflage selbst ist 12,5 cm lang).
 Seit 97.3 hat der Header einen Griff je Rad und Haltung (14 Zeilen statt einer je Griffart), abgeleitet aus
 dem eigenen Lenker (`bike_bars.parts`): Handflächenpunkt um Querschnittstiefe plus Handballen über der
 Mittellinie, Achse, Knöchelrichtung, Handflächennormale, Durchmesser, die Zusatzbeugung der Finger
@@ -190,7 +190,7 @@ blendet ihn beim kurzen Schnitt und unter dem Zeitfahrhelm aus.
 Den Körper liefert das CC0-Bündel „Human Base Meshes“ von Blender Studio
 (`RawAssets/HumanBaseMeshes/human_base_meshes_bundle.blend`, rund 49 MB, nicht im Repository); fehlt die
 Datei, lädt das Skript das Bündel beim ersten Lauf herunter. Alles andere schneidet das Skript in diese
-Haut: Trikot mit Ärmeln, Hose, Socken und Fingerhandschuhe als Materialzonen, dazu Bündchen, Kragen,
+Haut: Trikot mit Ärmeln, Hose, Socken und fingerlose Handschuhe als Materialzonen, dazu Bündchen, Kragen,
 Reißverschluss, drei Rückentaschen, Helm mit Paneelen (100.6, vorher Belüftung) und Kinnriemen, Sportbrille und Radschuhe. 38.7
 kommt der Zeitfahrhelm dazu: glatte Schale ohne Schlitze, kurzes Heck und ein Visier von der Stirn bis
 zur Wange, gebaut in derselben Datei und an eigenen Hilfsknochen (`acc_helmet_road`, `acc_helmet_tt`,

@@ -28,7 +28,9 @@ import zipfile
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
+from mathutils.geometry import intersect_point_line
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
@@ -79,6 +81,10 @@ BONES += [("ik_sit", "pelvis"), ("acc_helmet_road", "head"), ("acc_helmet_tt", "
           ("acc_hair_a", "head"), ("acc_hair_b", "head"), ("acc_bottle", "pelvis"), ("ponytail_01", "head"),
           ("ponytail_02", "ponytail_01"), ("acc_hat", "head"), ("hat_tip_01", "acc_hat"),
           ("hat_tip_02", "hat_tip_01")]
+# 129.4: helper bones at the joints that bend far: (name, parent, the bone whose turn it takes half of). They belong to
+# the riders only (add_helpers); the street figures have no solver to turn them
+HELPERS = [("%s_half_%s" % (n, _s), p + ("" if p == "pelvis" else "_" + _s), c + "_" + _s) for _s in ("l", "r")
+           for n, p, c in (("hip", "pelvis", "thigh"), ("knee", "thigh", "calf"), ("shoulder", "clavicle", "upperarm"))]
 BONE_NAMES = [b for b, _ in BONES]
 # Left out of the automatic weights: contact points never deform, accessories and the ponytail are
 # weighted by hand (or not at all), the twist and the second neck bone take a share of their parent's
@@ -87,8 +93,11 @@ NO_AUTO = [b for b in BONE_NAMES if b.startswith(("ik_", "acc_", "ponytail_", "h
 # Fingertips by vertex index of the base mesh (right hand; male and female share the topology), from the
 # thumb to the little finger. The left hand takes the mirrored vertex.
 FINGER_TIPS = (4626, 4561, 4828, 4377, 4608)
+# m behind the wrist joint. 128.2: at 12 mm the edge crossed the back of the hand (38.3 moved the joint 2.5 cm forward)
+GLOVE_CUFF = 0.036
 # Where each finger's knuckle sits along the hand, as a share of the middle fingertip's reach from the wrist
-KNUCKLE = (None, 0.46, 0.46, 0.44, 0.42)
+# 128.2: the little finger spreads out and ends early; its knuckle sits further back
+KNUCKLE = (None, 0.46, 0.46, 0.44, 0.37)
 
 # The base mesh: object name and joint guesses for the right side (after turning the body to face +Y,
 # centred on x = 0, feet on z = 0). The guesses are only seeds; refine() centres each in its limb.
@@ -118,7 +127,7 @@ PALETTE = {  # navy kit, black helmet and shoes, blue mirror lenses
 # into torso/legs and head, otherwise the big smooth surfaces eat the face; the two add up to the body
 # budget it had as one number, so the level keeps its size.
 LODS = {"low": dict(body_tris=1100, head_tris=1500, eye_tris=40, res=0.14, vents=False),
-        "mid": dict(body_tris=10500, eye_tris=160, res=0.32, vents=True),
+        "mid": dict(body_tris=10300, eye_tris=160, res=0.32, vents=True),
         "high": dict(body_tris=300000, eye_tris=4000, res=1.0, vents=True)}
 RES = 1.0
 
@@ -198,11 +207,12 @@ def load_body(name=BODY["name"]):
 MOUTH_CORNER = 2443
 
 
-def smile(body, at, lift=0.005):
-    """A friendly closed-mouth smile on the base cage (the bundle has no shape keys; Multires keeps its
-    displacement relative to the cage, so the sculpted detail follows). The corners go up and a little
-    back and out and fade out smoothly, so the lip line curves up towards them and the middle of the lips
-    stays put. A falloff narrower than 3.5 cm left marionette creases on the decimated mid level."""
+def smile(body, at, lift=0.0015):
+    """The corners of the closed mouth on the base cage: 1.5 mm up is a neutral mouth (129.4; 5 mm, as the street
+    figures keep it, was a grin in every sprint). The bundle has no shape keys; Multires keeps its displacement
+    relative to the cage, so the sculpted detail follows. The corners go up and a little back and out and fade out
+    smoothly, so the lip line curves up towards them and the middle of the lips stays put. A falloff narrower than
+    3.5 cm left marionette creases on the decimated mid level."""
     c = body.data.vertices[MOUTH_CORNER].co.copy()
     assert (c - at).length < 0.005, "vertex %d is no longer the mouth corner: %s" % (MOUTH_CORNER, c)
     for v in body.data.vertices:
@@ -286,7 +296,12 @@ def finger_joints(body, vs, wr):
             end = vs[tip] - axis * 0.007
             out[name] = [wr.lerp(base, 0.35), base, base.lerp(end, 0.55), end]
             continue
-        own = island(tip, 0.58)
+        cut = 0.58
+        # 128.2: past 0.58 of the reach only the little finger's last centimetre is left, and its axis came out
+        # pointing straight ahead beside the finger. Its island goes back to where it parts from the ring finger
+        while name == "pinky" and cut > 0.3 and vs[FINGER_TIPS[3]] not in island(tip, cut - 0.01):
+            cut -= 0.01
+        own = island(tip, cut)
         axis = (vs[tip] - sum(own, Vector()) / len(own)).normalized()
         end = vs[tip] - axis * 0.007  # the bone ends inside the fingertip pad
         root = end - axis * (((end - wr).dot(d) - knuckle * reach) / axis.dot(d))
@@ -299,12 +314,7 @@ def landmarks(body, eyes):
     rings = joint_rings()
     ring = lambda key: sum((vs[i] for i in rings[key]), Vector()) / len(rings[key])
     sh, el, wr = ring("shoulder"), ring("elbow"), ring("wrist")
-    # The glove ends half way to the longest fingertip, as before 38.3 (its own value now: the hand bone
-    # ends at the middle knuckle instead)
     hand_dir = (wr - el).normalized()
-    tips = [v for v in vs if v.x > 0 and 0.0 < (v - wr).dot(hand_dir) < 0.25 and (v - wr).length < 0.25]
-    tip = max(tips, key=lambda v: (v - wr).dot(hand_dir))
-    glove_end = wr + (tip - wr) * 0.5
     fingers = finger_joints(body, vs, wr)
     # 38.3: the joint sat 2-3 cm up the forearm from where the hand bends
     wr = wr + hand_dir * 0.025
@@ -340,7 +350,7 @@ def landmarks(body, eyes):
     chin = min(chin_pts, key=lambda v: v.z)
     neck_base = sh.z + 0.035
     head_joint = Vector((0.0, ear.y + 0.005, ear.z - 0.035))
-    L = dict(shoulder=sh, elbow=el, wrist=wr, hand_end=hand_end, glove_end=glove_end, fingers=fingers, hip=hip,
+    L = dict(shoulder=sh, elbow=el, wrist=wr, hand_end=hand_end, fingers=fingers, hip=hip,
              knee=knee, ankle=ankle, ball=ball, toe=toe, heel_y=heel_y, toe_y=toe_y, eye=eye, eye_r=eye_r, ear=ear,
              ear_top=ear_top, chin=chin, neck_base=neck_base, head_joint=head_joint, eye_centres=eye_c)
     pelvis = column(hip.z)
@@ -539,6 +549,70 @@ def split_weights(body, rig):
         b.use_deform = not b.name.startswith("ik_")
 
 
+def free_wrist(body, rig):
+    """128.2: the thumb's root lies behind the wrist joint, so the automatic weights let it pull the forearm's skin and
+    the glove's cuff along when it is aimed at the bar. Its share goes to the forearm at the cuff and is back in half
+    a centimetre behind the joint: any later, and the ball of the thumb stays with the forearm when the wrist bends."""
+    for side in ("l", "r"):
+        arm = rig.data.bones["lowerarm_" + side]
+        wrist, fore = rig.data.bones["hand_" + side].head_local, (arm.tail_local - arm.head_local).normalized()
+        thumbs = {g.index: g for g in body.vertex_groups if g.name.startswith("thumb_") and g.name.endswith("_" + side)}
+        lower = body.vertex_groups["lowerarm_" + side]
+        for v in body.data.vertices:
+            keep = smoothstep(((v.co - wrist).dot(fore) + 0.025) / 0.02)
+            moved = 0.0
+            for i, w in [(g.group, g.weight) for g in v.groups if g.group in thumbs]:
+                if keep < 1.0:
+                    thumbs[i].add([v.index], w * keep, "REPLACE")
+                    moved += w * (1.0 - keep)
+            if moved > 0.0:
+                lower.add([v.index], moved, "ADD")
+
+
+def free_spine(body, reach=0.10):
+    """129.4: the automatic weights let collarbones and upper arms pull at the skin over the spine, a little and unevenly,
+    and arms stretched forward creased the back along it. Their share there goes to the chest."""
+    chest = body.vertex_groups["spine_04"]
+    arms = {body.vertex_groups[n + s].index for n in ("clavicle", "upperarm") for s in ("_l", "_r")}
+    for v in body.data.vertices:
+        keep = smoothstep((abs(v.co.x) - 0.02) / reach)
+        moved = 0.0
+        for i, w in [(g.group, g.weight) for g in v.groups if g.group in arms]:
+            if keep < 1.0:
+                body.vertex_groups[i].add([v.index], w * keep, "REPLACE")
+                moved += w * (1.0 - keep)
+        if moved > 0.0:
+            chest.add([v.index], moved, "ADD")
+
+
+def add_helpers(body, rig):
+    """129.4: at a bend of 110 degrees linear skinning kept 58 % of a joint's thickness: the skin between two bones takes
+    the straight line between their two places. A helper bone at the joint turns by half (WLPose::Solve), and the shared
+    part of each vertex's two weights goes to it: skin half way between the bones follows the helper alone."""
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    bones = rig.data.edit_bones
+    for name, parent, child in HELPERS:
+        b = bones.new(name)
+        b.head = bones[child].head
+        b.tail = b.head + (bones[child].tail - bones[child].head).normalized() * 0.05
+        b.roll = bones[child].roll
+        b.parent = bones[parent]
+        b.use_connect = False
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for name, parent, child in HELPERS:
+        half = body.vertex_groups.new(name=name)
+        a, b = body.vertex_groups[parent], body.vertex_groups[child]
+        for v in body.data.vertices:
+            w = {g.group: g.weight for g in v.groups}
+            shared = min(w.get(a.index, 0.0), w.get(b.index, 0.0))
+            if shared > 0.005:
+                half.add([v.index], 2.0 * shared, "REPLACE")
+                a.add([v.index], w[a.index] - shared, "REPLACE")
+                b.add([v.index], w[b.index] - shared, "REPLACE")
+
+
 def skin_body(body, eyes, rig):
     """Heat weights on the base cage; subdividing later interpolates them."""
     bpy.ops.object.select_all(action="DESELECT")
@@ -550,6 +624,7 @@ def skin_body(body, eyes, rig):
     bpy.ops.object.parent_set(type="ARMATURE_AUTO")
     for m in body.modifiers:
         m.show_viewport = True
+    free_wrist(body, rig)
     split_weights(body, rig)
     for e in eyes:
         e.vertex_groups.new(name="head").add(range(len(e.data.vertices)), 1.0, "REPLACE")
@@ -651,6 +726,40 @@ def relax_chest(body, L, reach=0.05, strength=0.5):
     bm.free()
 
 
+def loosen_jersey(body, L, push, rounds=30):
+    """129.4: the torso as cloth over a body: the muscles smoothed away (Taubin: a shrinking and a growing step by turns, so
+    the volume stays; everything finer than about 9 cm goes, at 12 mm an edge) and the surface lifted by push metres.
+    Fades out towards hem, neckline and armpits, where the bands sit on the skin."""
+    me = body.data
+    co = np.empty(3 * len(me.vertices))
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    edge = np.empty(2 * len(me.edges), dtype=np.int64)
+    me.edges.foreach_get("vertices", edge)
+    a, b = edge[0::2], edge[1::2]
+    z0, z1 = L["hip"].z + 0.10, L["neck_base"] - 0.045
+
+    def step(x):
+        x = np.clip(x, 0.0, 1.0)
+        return x * x * (3.0 - 2.0 * x)
+    w = step((co[:, 2] - z0) / 0.05) * step((z1 - co[:, 2]) / 0.06) * (1.0 - step((np.abs(co[:, 0]) - 0.11) / 0.06))
+    use = (w[a] > 0.0) | (w[b] > 0.0)
+    a, b = a[use], b[use]
+    n = len(co)
+    count = np.maximum(np.bincount(a, minlength=n) + np.bincount(b, minlength=n), 1)
+    for k in range(rounds):
+        mean = np.stack([(np.bincount(a, co[b, i], n) + np.bincount(b, co[a, i], n)) / count for i in range(3)], axis=1)
+        co += (mean - co) * (w * (0.5 if k % 2 == 0 else -0.546))[:, None]
+    me.vertices.foreach_set("co", co.ravel())
+    me.update()
+    normal = np.empty(3 * n)
+    me.vertices.foreach_get("normal", normal)
+    co += normal.reshape(-1, 3) * (push * w)[:, None]
+    me.vertices.foreach_set("co", co.ravel())
+    me.update()
+    print("WL jersey: %d verts loosened" % int((w > 0.0).sum()))
+
+
 # ----------------------------------------------------------------------------------------------------
 # Kit: material zones cut into the body
 
@@ -670,7 +779,7 @@ class Zones:
         self.L = L
         # Only the core bones: fingers, twist and helpers would split the zone table into pieces
         self.segments = [(b.name, b.head_local.copy(), b.tail_local.copy()) for b in rig.data.bones if b.name in CORE_NAMES]
-        sh, el, wr, he = L["shoulder"], L["elbow"], L["wrist"], L["glove_end"]
+        sh, el, wr = L["shoulder"], L["elbow"], L["wrist"]
         hip, knee, ankle = L["hip"], L["knee"], L["ankle"]
         # The neckline is a crew neck: a plane through the neck base cut the shoulder slopes, which are
         # 30 cm apart at that height, so the first version opened the shirt from shoulder to shoulder like
@@ -694,15 +803,35 @@ class Zones:
             m = lambda p: Vector((sx * p.x, p.y, p.z))
             arm = (m(el) - m(sh)).normalized()
             fore = (m(wr) - m(el)).normalized()
-            hand = (m(he) - m(wr)).normalized()
             thigh = (m(knee) - m(hip)).normalized()
             calf = (m(ankle) - m(knee)).normalized()
             self.sides[side] = dict(
-                sleeve=(m(sh).lerp(m(el), 0.52), arm), glove=(m(wr) - fore * 0.012, fore),
-                fingers=(m(he) + hand * 0.012, hand), shorts=(m(knee).lerp(m(hip), 0.30), thigh),
+                sleeve=(m(sh).lerp(m(el), 0.52), arm),
+                # 129.5: the armhole seam, from the top of the shoulder down to the armpit
+                armhole=(m(sh) + Vector((-0.003 * sx, 0, -0.115)), Vector((0.99 * sx, 0, 0.13)).normalized()), glove=(m(wr) - fore * GLOVE_CUFF, fore),
+                fingers=self.finger_cuts(L["fingers"], m), shorts=(m(knee).lerp(m(hip), 0.30), thigh),
                 sock=(m(ankle) - calf * 0.125, calf))
         self.shoe_top = ankle.z - 0.004
         self.rim, self.rim_c = None, None
+
+    @staticmethod
+    def finger_cuts(fingers, m):
+        """128.2: per finger its joints and the plane its glove ends at, short of the middle joint (the thumb's at
+        its middle one). One plane across the hand covered the thumb to its tip and the little finger further than the others."""
+        out = []
+        for name, pts in fingers.items():
+            pts = [m(p) for p in (pts[1:] if name == "thumb" else pts)]
+            out.append((pts, (pts[0].lerp(pts[1], 0.0 if name == "thumb" else 0.75), (pts[1] - pts[0]).normalized())))
+        return out
+
+    def bare_finger(self, co, cuts):
+        def off(pts):
+            best = 9.0
+            for a, b in zip(pts, pts[1:]):
+                f = min(1.0, max(0.0, intersect_point_line(co, a, b)[1]))
+                best = min(best, (co - a.lerp(b, f)).length)
+            return best
+        return plane_side(co, min(cuts, key=lambda c: off(c[0]))[1]) > 0
 
     def bone(self, co):
         """Nearest bone segment: a geometric segmentation that does not wobble with the skin weights."""
@@ -771,11 +900,14 @@ class Zones:
         if part == "thigh" and plane_side(co, self.hem) > 0:
             return JERSEY
         if part == "upperarm":
-            return JERSEY if plane_side(co, z["sleeve"]) < 0 else SKIN
+            # 129.4: the flank under the armpit can lie nearer to the arm than to the spine; it is no arm, and showed as
+            # specks of skin in the jersey
+            return JERSEY if plane_side(co, z["sleeve"]) < 0 or abs(co.x) < self.L["shoulder"].x else SKIN
         if part == "lowerarm":
-            return GLOVE if plane_side(co, z["glove"]) > 0 else SKIN
-        if part == "hand":
-            return SKIN if plane_side(co, z["fingers"]) > 0 else GLOVE
+            if plane_side(co, z["glove"]) <= 0:
+                return SKIN
+        if part in ("hand", "lowerarm"):  # the thumb counts as forearm, the thicker of the two
+            return SKIN if self.bare_finger(co, z["fingers"]) else GLOVE
         if part == "thigh":
             return SHORTS if plane_side(co, z["shorts"]) < 0 else SKIN
         return SOCKS if plane_side(co, z["sock"]) > 0 else SKIN  # calf, foot, ball
@@ -787,10 +919,12 @@ class Zones:
                 "hem")]
         for side, z in self.sides.items():
             out += [(z["sleeve"], z["sleeve"][0], 0.075, {"upperarm_" + side, "spine_04"}, "cuff"),
+                    (z["armhole"], z["armhole"][0] + Vector((0, 0, 0.08)), 0.10, {"upperarm_" + side, "spine_03", "spine_04"}, None),
                     (z["glove"], z["glove"][0], 0.06, {"lowerarm_" + side, "hand_" + side}, "glove"),
-                    (z["fingers"], z["fingers"][0], 0.075, {"hand_" + side}, None),
                     (z["shorts"], z["shorts"][0], 0.11, {"thigh_" + side, "pelvis"}, "gripper"),
                     (z["sock"], z["sock"][0], 0.08, {"calf_" + side, "foot_" + side}, "sock")]
+            # the lowest level is seen from 30 m: no hem there
+            out += [(cut, cut[0], 0.012, {"hand_" + side, "lowerarm_" + side}, "finger" if RES > 0.2 else None) for _, cut in z["fingers"]]
         return out
 
 
@@ -805,7 +939,9 @@ BANDS = {
                (0.010, 0.003, JERSEY), (0.016, 0.002, JERSEY), (0.017, -0.0015, JERSEY)],
     "hem": [(-0.010, -0.0015, None), (-0.010, 0.002, JERSEY), (0.003, 0.0025, JERSEY), (0.004, -0.0015, JERSEY)],
     "cuff": [(-0.014, -0.0015, None), (-0.014, 0.0025, TRIM), (0.004, 0.003, TRIM), (0.005, -0.0015, TRIM)],
-    # The glove's edge: a 10 mm cuff on the forearm, 12 mm behind the wrist. Narrower than the jersey
+    # 128.2: the hem round each finger of the glove
+    "finger": [(-0.002, -0.0015, None), (-0.002, 0.0011, GLOVE), (0.002, 0.0011, GLOVE), (0.003, -0.0015, GLOVE)],
+    # The glove's edge: a 10 mm cuff on the forearm, GLOVE_CUFF behind the wrist. Narrower than the jersey
     # trims and sunk deeper at both ends, because the wrist bends here.
     "glove": [(-0.003, -0.004, None), (-0.003, 0.0025, TRIM), (0.006, 0.0025, TRIM), (0.007, -0.004, TRIM)],
     "gripper": [(-0.020, -0.0015, None), (-0.020, 0.0025, SHORTS), (0.003, 0.003, SHORTS),
@@ -836,7 +972,9 @@ def cut_kit(body, zones):
         if band and len(cut_verts) >= 3:
             loops.append((band, plane, cut_verts))
     bm.normal_update()
+    seam = bm.faces.layers.int.new("Sleeve")  # for cylindrical_uv
     for f in bm.faces:
+        f[seam] = int(any(plane_side(f.calc_center_median(), z["armhole"]) > 0 for z in zones.sides.values()))
         f.material_index = zones.material(f.calc_center_median(), face_bone(f),
                                           min((v.co for v in f.verts), key=lambda c: c.z),
                                           [v.co for v in f.verts])
@@ -936,7 +1074,7 @@ class Part:
             self.f((ring[k], ring[j], c) if flip else (ring[j], ring[k], c), mat)
 
 
-def band_part(loops, body_bvh):
+def band_part(loops, body_bvh, weight_of=None):
     """A band is a strip of the skin raised off it. 38.5: it used to be lifted by a fixed offset from the
     loop centre, which on a curved surface (the wrist has a 15 mm radius) sank the rows at the end of the
     strip into the skin: the glove poked through the white cuff in a fist as a ring of teeth. Each row now
@@ -944,6 +1082,14 @@ def band_part(loops, body_bvh):
     out along the ring's own radial; keeping the radial stops a row folding over another where the surface
     creases at the thumb."""
     p = Part("bands")
+
+    def cuff_weight(co):
+        """128.2: the glove's cuff never follows the thumb; on the low level the skin's long faces still carry its share here."""
+        out = {}
+        for n, w in weight_of(co).items():
+            n = "lowerarm_" + n[-1] if n.startswith("thumb_") else n
+            out[n] = out.get(n, 0.0) + w
+        return out
     for band, axis, ring in loops:
         prof = BANDS[band]
         step = max(1, int(round(len(ring) / max(8, len(ring) * RES))))
@@ -960,7 +1106,8 @@ def band_part(loops, body_bvh):
                 # another where the surface creases (the thumb at the wrist)
                 hit = body_bvh.find_nearest(co + axis * along + nn * out)
                 radius = (hit[0] - (centre + axis * along)).dot(nn) if hit[0] is not None else (co - centre).dot(nn)
-                row.append(p.v(centre + axis * along + nn * (radius + out), (i / len(ring), along * 10)))
+                at = centre + axis * along + nn * (radius + out)
+                row.append(p.v(at, (i / len(ring), along * 10), cuff_weight(at) if band == "glove" and weight_of else None))
             rows.append(row)
         p.grid(rows, [m for _, _, m in prof[1:]])
     return p
@@ -1551,6 +1698,7 @@ def shoe_part(foot_verts, sx, L):
     secs = []
     s0, s1 = -0.008, length + 0.012
     lo, hi = -0.04, 0.04
+    spare = 0.004  # 129.4: the shell beside the foot; 9 mm made boots of them
     for k in range(n_sl + 1):
         s = lerp(s0, s1, k / n_sl)
         pick = [v for v in foot_verts if abs((v - heel).dot(axis) - s) < 0.012]
@@ -1561,7 +1709,7 @@ def shoe_part(foot_verts, sx, L):
         # The upper's top line: up to the collar behind the instep, down to a low toe box in front;
         # the measured foot only pushes it up, so no toe or ankle bone pokes through
         profile = lerp(collar + 0.010, 0.042, smoothstep((s / length - 0.35) / 0.6))
-        secs.append([s, (lo + hi) * 0.5, (hi - lo) * 0.5 + 0.009, max(profile, min(measured, collar + 0.006))])
+        secs.append([s, (lo + hi) * 0.5, (hi - lo) * 0.5 + spare, max(profile, min(measured, collar + 0.006))])
     for _ in range(3):  # smooth toes and heel into one surface
         secs = [secs[0]] + [[b[0]] + [(a[q] + 2 * b[q] + c[q]) / 4 for q in (1, 2, 3)]
                             for a, b, c in zip(secs, secs[1:], secs[2:])] + [secs[-1]]
@@ -1602,7 +1750,7 @@ def shoe_part(foot_verts, sx, L):
             if i < n_ring // 2:
                 continue
             ring_top.append(base + lat * x + Vector((0, 0, 0.006)))
-            ring_bot.append(base + lat * x + Vector((0, 0, -0.011)))
+            ring_bot.append(base + lat * x + Vector((0, 0, -0.003)))  # 129.4: a stiff 9 mm sole, it was 17
         srows.append((ring_top, ring_bot))
     outline_t, outline_b = [], []
     for side in (0, 1):  # walk the outline: one side heel to toe, the other toe to heel
@@ -1748,7 +1896,7 @@ def part_object(part, weight_of):
         me.materials.append(bpy.data.materials[name])
     ob = bpy.data.objects.new(part.name, me)
     bpy.context.collection.objects.link(ob)
-    groups = {n: ob.vertex_groups.new(name=n) for n in BONE_NAMES}
+    groups = {n: ob.vertex_groups.new(name=n) for n in BONE_NAMES + [h for h, _, _ in HELPERS]}
     for i, v in enumerate(me.vertices):
         weights = part.weights[i] if i < len(part.weights) and part.weights[i] else (part.weight or weight_of(v.co))
         for bone, w in weights.items():
@@ -1812,7 +1960,7 @@ def body_weight_lookup(body):
 def finish_weights(obj):
     """At most four influences, normalized, nothing unweighted, only rig bones."""
     for g in list(obj.vertex_groups):
-        if g.name not in BONE_NAMES:
+        if g.name not in BONE_NAMES + [n for n, _, _ in HELPERS]:
             obj.vertex_groups.remove(g)
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
@@ -1862,10 +2010,13 @@ def build(lod, figure="male"):
     # bottle in the bottle cage) divide that scale out, so they are built against it here
     mesh_scale = LEG_LEN / (rig.data.bones["thigh_r"].length + rig.data.bones["calf_r"].length)
     skin_body(body, eyes, rig)
+    free_spine(body)
+    add_helpers(body, rig)
     apply_detail(body, lod)
     if figure == "female":
         # 38.12: the jersey bridges the bust instead of following it (Docs/konzept-fahrer.md 3.2)
         relax_chest(body, L)
+    loosen_jersey(body, L, 0.0035 if figure == "male" else 0.002)
     # Shoes are lofted around the foot before decimation thins it out
     foot_verts = {s: [v.co.copy() for v in body.data.vertices if v.co.x * s > 0.02 and v.co.z < L["ankle"].z + 0.03
                       and (v.co.xy - Vector((s * L["ankle"].x, L["ankle"].y))).length < 0.28]
@@ -1894,7 +2045,7 @@ def build(lod, figure="male"):
     bm = bmesh.new()
     bm.from_mesh(body.data)
     body_bvh = BVHTree.FromBMesh(bm)
-    parts = [band_part(loops, body_bvh), zipper_part(body_bvh, zones), pockets_part(body_bvh, zones), helmet,
+    parts = [band_part(loops, body_bvh, weight_of), zipper_part(body_bvh, zones), pockets_part(body_bvh, zones), helmet,
              straps_part(head_bvh, L), helmet_tt, straps_part(head_bvh, L, "acc_helmet_tt"), hat]
     parts += [shoe_part(foot_verts[s], s, L) for s in (-1.0, 1.0)]
     # 38.10: the bottle on acc_bottle; the cage it sits in belongs to the bike (make_bike_models.bottle)
@@ -1911,7 +2062,7 @@ def build(lod, figure="male"):
         orient_open_parts(ob, body_bvh)
     for ob in objs + eyes:
         for g in list(ob.vertex_groups):
-            if g.name not in BONE_NAMES:
+            if g.name not in BONE_NAMES + [n for n, _, _ in HELPERS]:
                 ob.vertex_groups.remove(g)
     # 38.14: the eyeballs carry their atlas UV before the join; the join fills the same layer on every
     # other object with (0, 0), and the body's face projection comes after the scale (face_uv)
@@ -1919,7 +2070,7 @@ def build(lod, figure="male"):
         eye_face_uv(e, c, L["eye_r"])
     # 100.3: before the join, so the helmets, glasses, ponytail and bottle (in the rest pose all on, in the
     # game each only now and then) do not darken the skin under them
-    skin_shade(body, eyes, L, objs)
+    skin_shade(body, eyes, L, objs, zones)
     # One mesh
     bpy.ops.object.select_all(action="DESELECT")
     for ob in objs + eyes + [body]:
@@ -1979,14 +2130,19 @@ def cylindrical_uv(body, print_lift=0.0):
     to 0, and the GPU does not squeeze the whole tile onto the strip along the spine."""
     me = body.data
     uv = me.uv_layers["UVMap"].data
+    # 129.4: the sleeves hang at the height of the chevron, so it ran round both arms. They read the tile half its height
+    # further on, below the knee, where it carries neither print nor folds (0.5 is a whole number of weave tiles)
+    seam = me.attributes["Sleeve"].data  # cut_kit, along the armhole
+    kit = {i for i, m in enumerate(me.materials) if m.name == "Rider_Jersey"}
     for poly in me.polygons:
+        down = 0.5 if poly.material_index in kit and seam[poly.index].value else 0.0
         loops = [(li, me.vertices[me.loops[li].vertex_index].co) for li in poly.loop_indices]
         angles = [(math.atan2(co.x, co.y) / (2.0 * math.pi) + 0.5) % 1.0 for _, co in loops]
         order = sorted(angles)
         gaps = [(order[(i + 1) % len(order)] - order[i]) % 1.0 for i in range(len(order))]
         start = order[(gaps.index(max(gaps)) + 1) % len(order)]
         for (li, co), a in zip(loops, angles):
-            uv[li].uv = start + (a - start) % 1.0, (co.z - print_lift) / 1.8
+            uv[li].uv = start + (a - start) % 1.0, (co.z - print_lift) / 1.8 - down
 
 
 AO_RAYS = 24        # 100.3: cosine-weighted hemisphere rays per skin vertex
@@ -2056,11 +2212,12 @@ def _bvh(objs, keep=None):
     return tree
 
 
-def skin_shade(body, eyes, L, others):
+def skin_shade(body, eyes, L, others, zones=None):
     """100.3: per-vertex shading the rider materials read from COLOR_0, because UV0 wraps the body several
     times and has no room for a baked map. White is neutral, because the slots that keep the importer's
     material (shorts, socks, trim) multiply their colour by COLOR_0: R is ambient occlusion within AO_REACH
-    (1 open, 0 closed), G one minus how much redder the skin is there (FLUSH), B the hair root (M_RiderHair,
+    (1 open, 0 closed), G one minus how much redder the skin is there (FLUSH), B on the skin one minus how pale it is
+    (129.4: the strip under sleeve and shorts that the sun hardly sees), on the hair its root (M_RiderHair,
     100.4: darker at the scalp and the top of the ponytail). Cast in the rest pose against the body and the
     eyeballs only, before the parts are joined: helmets, glasses and ponytail come and go in the game. Below
     the crotch each leg sees only its own side, because the rest pose holds the legs closer than any pedal
@@ -2096,7 +2253,14 @@ def skin_shade(body, eyes, L, others):
             hits = sum(1 for d in dirs if tree.ray_cast(origin, basis @ d, AO_REACH)[0] is not None)
             red = max([st * math.exp(-((co - c).length / r) ** 2) for name, c in centres for r, st in [radius[name]]]
                       or [0.0])
-            values[i] = (1.0 - hits / AO_RAYS, 1.0 - red, 1.0, 1.0)
+            pale = 0.0
+            for side, z in (zones.sides.items() if zones and ob is body else ()):
+                if (co.x > 0) == (side == "r"):
+                    for plane, reach in ((z["sleeve"], 0.10), (z["shorts"], 0.14)):
+                        d = plane_side(co, plane)
+                        if d > -0.01 and (co - plane[0]).length < reach:
+                            pale = max(pale, 1.0 - smoothstep((d - 0.012) / 0.012))
+            values[i] = (1.0 - hits / AO_RAYS, 1.0 - red, 1.0 - pale, 1.0)
             ao_all.append(values[i][0])
         for poly in me.polygons:
             skin = ob is not body or poly.material_index == skin_slot
@@ -2133,6 +2297,9 @@ def export(rig, body, path):
 
 def riding_pose(rig):
     """Rough riding posture to check the skinning: lean, hips and knees bent, arms reaching forward."""
+    for name, _, child in HELPERS:  # half way between its parent's turn and its bone's, as WLPose::Solve does
+        turn_half = rig.pose.bones[name].constraints.new("COPY_ROTATION")
+        turn_half.target, turn_half.subtarget, turn_half.influence = rig, child, 0.5
     def turn(name, axis, degrees):
         pb = rig.pose.bones[name]
         pivot = pb.head.copy()

@@ -27,4 +27,13 @@ Build/Mac/
 # Basis-Release-Daten für Welt-Cooks (Scripts/package_mac.sh -createreleaseversion); neu erzeugbar, zu sichern
 # sind nur Releases/<ver>/Mac/AssetRegistry.bin und Metadata/ (Docs/konzept-welt-download.md, 6a)
 Releases/*/Mac/Wattlands-Mac.*
+# 130.4: chunked base cook (pakchunk0..N-Mac.*)
+Releases/*/Mac/pakchunk*-Mac.*
+# package_mac.sh --rebuild-base backups (Releases/<ver>.old-<time>), superseded
+Releases/*.old-*/
+
+# Local secrets (website upload, Docs/technik.md checklist) and installed agent skills
+.env
+.agents/
+skills-lock.json
 

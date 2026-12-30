@@ -9,6 +9,7 @@ generated here, no downloaded textures:
 - T_RiderJersey_P  print mask: white keeps the kit color, black bands are printed darker
                    (chevron across the chest, two stripes at the hem; 1.8 m of height spans the print)
 - T_RiderSkin_N    pores and fine wrinkles as a tangent-space normal map
+- T_RiderSkin_M    R mottling, G gloss of the skin (129.4)
 - T_RiderFace_M    face mask for UV1 (38.14): R brows and stubble (in the eye atlas: pupil), G lips, B sclera,
                    A iris
 - T_RiderHair_N/_M hair strands along V as normal map and shade mask (100.4, M_RiderHair)
@@ -67,7 +68,7 @@ def cloth():
     rng = np.random.default_rng(7)
     h = waves(SIZE, [(0, 30, 0.55, 0.0), (0, 60, 0.12, 1.7), (26, 12, 0.18, 0.4), (26, -12, 0.18, 2.1)])
     h += rng.normal(0.0, 0.04, (SIZE, SIZE))  # too faint to show a tile edge
-    normal = normal_map(h, 1.5)  # ~12 deg mean tilt: reads as knit, no sandpaper
+    normal = normal_map(h, 0.7)  # 129.4: at 1.5 the courses drew contour lines round the body a few metres away
     sheen = waves(SIZE, [(3, 4, 0.50, 0.7), (5, -3, 0.35, 1.9), (2, -6, 0.20, 2.6)])
     smooth = 0.55 * (h - h.min()) / np.ptp(h) + 0.45 * (sheen - sheen.min()) / np.ptp(sheen)
     return normal, 0.82 + 0.18 * smooth  # multiplied with RoughnessFactor in the material
@@ -97,6 +98,9 @@ def folds():
     hip = 0.6 * band(0.90, 0.06) * (1.0 - patch) * ridges(tau * 6.0 * z + 1.3 * bend)
     armpit = 0.8 * band(1.30, 0.10) * (0.4 + 0.6 * patch) * ridges(tau * (3 * x + 3.0 * z) + 0.6 * bend)
     height = waist + hip + armpit
+    # 129.4: the side seams of the jersey, from the hem to under the arm
+    for u in (0.25, 0.75):
+        height -= 0.10 * np.exp(-((x - u) / 0.0018) ** 2) * np.clip((z - 1.0) / 0.01, 0.0, 1.0) * np.clip((1.24 - z) / 0.02, 0.0, 1.0)
     return normal_map(height, 7.0)
 
 
@@ -122,6 +126,14 @@ def skin():
     pores /= pores.max()
     wrinkles = waves(SIZE, [(6, 9, 0.30, 0.3), (11, -7, 0.20, 1.1)])
     return normal_map(0.75 * pores + 0.25 * wrinkles, 1.5)
+
+
+def skin_tone():
+    """129.4: R mottling, the blood under the skin in patches of 1 to 5 cm; G gloss in finer patches. 0.5 is neutral; B is
+    unused."""
+    blood = waves(256, [(3, 2, 0.5, 0.3), (-2, 4, 0.5, 2.1), (5, -3, 0.35, 1.2), (7, 6, 0.3, 4.0), (-9, 8, 0.2, 0.9), (13, -11, 0.15, 3.3)])
+    gloss = waves(256, [(6, 5, 0.4, 1.0), (-8, 7, 0.4, 0.2), (15, -12, 0.3, 2.7), (21, 19, 0.25, 5.0)])
+    return np.dstack([(h - h.min()) / np.ptp(h) for h in (blood, gloss, blood)])
 
 
 def hair():
@@ -158,7 +170,7 @@ EYE_ATLAS = (0.85, 0.55)  # both eyeballs, sclera radius 0.045, iris 0.022 (89.2
 BROW_U, BROW_W, BROW_V, MOUTH_V = 0.122, 0.052, 0.905, 0.415  # brows over each eye; MOUTH_V on the mouth line
 # 89.2: the modelled mouth line sits at v 0.415 in the middle and curves up into the smile (make_rider_model.py,
 # smile); at 0.36 and straight the lip band lay on the chin under it and read as a second mouth
-SMILE = 5.5  # v the mouth line rises per u^2 off the middle line
+SMILE = 1.65  # v the mouth line rises per u^2 off the middle line (129.4: with smile() down from 5 to 1.5 mm)
 
 
 def face_mask():
@@ -285,6 +297,7 @@ if __name__ == "__main__":
         save(folds(), "T_RiderFolds_N.png")
         save(jersey_print(), "T_RiderJersey_P.png")
         save(skin(), "T_RiderSkin_N.png")
+        save(skin_tone(), "T_RiderSkin_M.png")
         save(face_mask(), "T_RiderFace_M.png")
         hair_normal, hair_mask = hair()
         save(hair_normal, "T_RiderHair_N.png")

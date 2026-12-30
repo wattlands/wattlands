@@ -75,8 +75,10 @@ bool AWLRoad::TownPavingAt(const WLCoast::FStrip& Strip, float AwayM, float Side
 	{
 		return false;
 	}
-	// Local X along the road, Y away from it on the right side and towards it on the left
-	Out = FTransform(FRotator(0.f, S->GetRotationAtDistanceAlongSpline(D, ESplineCoordinateSpace::Local).Yaw, 0.f),
+	// Local X along the road and its slope, Y away from it on the right side and towards it on the left. 127.1: with the
+	// slope, a level car or bench has one end in the slabs and the other in the air; what stands upright takes the yaw alone
+	const FRotator Along = S->GetRotationAtDistanceAlongSpline(D, ESplineCoordinateSpace::Local);
+	Out = FTransform(FRotator(Along.Pitch, Along.Yaw, 0.f),
 		P + Right * Side * (RoadWidthM * 0.5f + OutM) * 100.f + FVector(0.f, 0.f, 8.f));
 	return true;
 }
@@ -150,7 +152,7 @@ void AWLRoad::AddNetworkTowns()
 					AddPropParts(Props, TEXT("street_lamp_01"), Front);
 					break;
 				case WLCoast::EPiece::Bench:
-					AddPropParts(Props, TEXT("painted_wooden_bench"), Front);
+					AddPropParts(Props, TEXT("painted_wooden_bench"), FTransform(WLParkedRotation(At.Rotator(), Side > 0.f), At.GetLocation()));
 					break;
 				case WLCoast::EPiece::Palm:
 					AddPropParts(Props, static_cast<int32>(Piece.AwayM) % 4 < 2 ? TEXT("palm_date") : TEXT("palm_coconut"),

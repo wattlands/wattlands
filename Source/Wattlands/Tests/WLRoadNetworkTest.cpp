@@ -1,9 +1,12 @@
 #include "WLRoadNetwork.h"
 #include "WLRoad.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SplineComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "WLWorlds.h"
 #include "Misc/AutomationTest.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -961,7 +964,7 @@ bool FWLNetworkRoadTest::RunTest(const FString& Parameters)
 	// Two edges in a V; the file lives in Saved so no test asset has to be checked in
 	const FString Tiny = TEXT(R"({
 		"nodes": [{"id": "a", "x": 0, "y": 0, "z": 10}, {"id": "b", "x": 600, "y": 0, "z": 14},
-			{"id": "c", "x": 600, "y": 600, "z": 18}, {"id": "d", "x": 1200, "y": 600, "z": 18}],
+			{"id": "c", "x": 600, "y": 600, "z": 18}, {"id": "d", "x": 1200, "y": 600, "z": 18}, {"id": "e", "x": 1200, "y": 700, "z": 16.59}],
 		"edges": [
 			{"id": "ab", "name": "A to B", "stage": 1, "from_node": "a", "to_node": "b", "length_m": 600,
 				"climb_m": 4, "points": [[0, 0, 10], [300, 0, 12], [600, 0, 14]]},
@@ -969,7 +972,12 @@ bool FWLNetworkRoadTest::RunTest(const FString& Parameters)
 				"climb_m": 4, "points": [[600, 0, 14], [600, 300, 16], [600, 600, 18]]},
 			{"id": "cd", "name": "Bridge", "stage": 2, "bridge": "beam", "water": [[0, 600]],
 				"from_node": "c", "to_node": "d",
-				"length_m": 600, "climb_m": 0, "points": [[600, 600, 18], [900, 600, 18], [1200, 600, 18]]}],
+				"length_m": 600, "climb_m": 0, "points": [[600, 600, 18], [900, 600, 18], [1200, 600, 18]]},
+			{"id": "de", "name": "Ramp", "stage": 2, "from_node": "d", "to_node": "e",
+				"length_m": 100, "climb_m": 0, "points": [[1200, 600, 18], [1200, 604, 18], [1200, 608, 18], [1200, 612, 18], [1200, 616, 18], [1200, 620, 18], [1200, 624, 18],
+					[1200, 628, 18], [1200, 632, 17.53], [1200, 636, 17.06], [1200, 640, 16.59], [1200, 644, 16.59], [1200, 648, 16.59], [1200, 652, 16.59],
+					[1200, 656, 16.59], [1200, 660, 16.59], [1200, 664, 16.59], [1200, 668, 16.59], [1200, 672, 16.59], [1200, 676, 16.59], [1200, 680, 16.59],
+					[1200, 684, 16.59], [1200, 688, 16.59], [1200, 692, 16.59], [1200, 696, 16.59], [1200, 700, 16.59]]}],
 		"routes": [{"id": "abc", "name": "A to C", "kind": "open", "start": "a", "end": "c",
 			"edges": [{"id": "ab", "reverse": false}, {"id": "bc", "reverse": false}]},
 			{"id": "ba", "name": "B to A", "kind": "open", "start": "b", "end": "a",
@@ -996,6 +1004,12 @@ bool FWLNetworkRoadTest::RunTest(const FString& Parameters)
 		Road->NetworkJson = Path;
 		Road->bBranch = false;
 		Road->HillAmplitudeM = 0.f; // the ground assertions below are about the road, not the noise on top
+		UStaticMesh* const Bench = LoadObject<UStaticMesh>(nullptr,
+			TEXT("/Game/PolyHaven/Models/painted_wooden_bench/StaticMeshes/painted_wooden_bench.painted_wooden_bench"));
+		if (Bench)
+		{
+			Road->HarborProps.Add(Bench); // 127.1: the town strips take their benches from here
+		}
 		Road->FinishSpawning(FTransform::Identity);
 		Road->Build(); // game worlds build in BeginPlay; these tests have none
 		// one spline per edge, the second one a component of its own
@@ -1064,6 +1078,59 @@ bool FWLNetworkRoadTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("town harbour is no marina"), !Spot.bMarina);
 			TestNearlyEqual(TEXT("basin half width"), static_cast<float>(Spot.Half.Y), 3000.f, 10.f);
 			TestTrue(TEXT("basin dug below the sea"), Road->TerrainHeight(FVector2D(30000.f, 4050.f)) < -300.f);
+		}
+		// 127.1: the asphalt lies on the line the bike rides, also on a ramp between two level ends (the end of a bridge)
+		const USplineComponent* Ramp = Road->GetEdgePaths()[6].Spline;
+		TArray<USplineMeshComponent*> Pieces;
+		Road->GetComponents(Pieces);
+		int32 OnRamp = 0;
+		float WorstCm = 0.f;
+		for (const USplineMeshComponent* Piece : Pieces)
+		{
+			const FVector A = Piece->GetStartPosition(), B = Piece->GetEndPosition();
+			if (!FMath::IsNearlyEqual(Piece->GetStartScale().X, Road->RoadWidthM, 0.01f) || A.X < 119900.f || A.X > 120100.f || B.Y - A.Y < 1.f)
+			{
+				continue;
+			}
+			++OnRamp;
+			for (float U = 0.1f; U < 0.95f; U += 0.1f)
+			{
+				const FVector P = FMath::Lerp(A, B, U);
+				WorstCm = FMath::Max(WorstCm, FMath::Abs(P.Z - Ramp->FindLocationClosestToWorldLocation(FVector(P.X, P.Y, P.Z), ESplineCoordinateSpace::Local).Z));
+			}
+		}
+		TestTrue(TEXT("asphalt on the ramp"), OnRamp > 4);
+		TestTrue(*FString::Printf(TEXT("the asphalt follows the ramp (%.1f cm off)"), WorstCm), WorstCm < 4.f);
+		// a car on the slope: its nose climbs with the road, turned round it points down
+		TestEqual(TEXT("parked uphill"), WLParkedRotation(FRotator(6.f, 30.f, 0.f), false), FRotator(6.f, 30.f, 0.f));
+		TestTrue(TEXT("parked downhill"), WLParkedRotation(FRotator(6.f, 30.f, 0.f), true).Vector().Equals(-FRotator(6.f, 30.f, 0.f).Vector(), 0.001f));
+		// the benches of the town strips stand on edges climbing 2 m in 300 (0.38 degrees): with the slope, not level
+		TArray<UInstancedStaticMeshComponent*> Layers;
+		Road->GetComponents(Layers);
+		int32 Benches = 0;
+		float Tilt = 0.f;
+		for (const UInstancedStaticMeshComponent* Layer : Layers)
+		{
+			if (!Layer->GetStaticMesh() || !Layer->GetStaticMesh()->GetName().Contains(TEXT("painted_wooden_bench")))
+			{
+				continue;
+			}
+			for (int32 i = 0; i < Layer->GetInstanceCount(); ++i)
+			{
+				FTransform At;
+				Layer->GetInstanceTransform(i, At);
+				Tilt = FMath::Max(Tilt, static_cast<float>(FMath::Abs(At.Rotator().Pitch)));
+				++Benches;
+			}
+		}
+		if (!Bench)
+		{
+			AddWarning(TEXT("no bench mesh in Content, the slope of the benches is not checked"));
+		}
+		else
+		{
+			TestTrue(TEXT("benches on the town strips"), Benches > 0);
+			TestNearlyEqual(TEXT("benches lie on the slope of the road"), Tilt, 0.38f, 0.05f);
 		}
 		const FBox2D Bounds = Road->LandscapeBounds();
 		// edge 0 alone ends at 600 m + margin; asking for the last edge plus the margin tests the union

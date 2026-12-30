@@ -274,6 +274,7 @@ bool FWLRiderLookTest::RunTest(const FString& Parameters)
 	// seed, the same seed always giving the same rider, and a build between 0.94 and 1.05.
 	TSet<FString> Looks;
 	TSet<int32> Builds, Postures;
+	TSet<FString> Kits;
 	TSet<int32> Figures, Styles;
 	TSet<FString> Hairs;
 	for (int32 Bot = 0; Bot < 64; ++Bot)
@@ -284,6 +285,8 @@ bool FWLRiderLookTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("%s: the same seed gives the same look"), *Name),
 			A.Skin.Equals(B.Skin) && A.Helmet.Equals(B.Helmet) && A.Glasses.Equals(B.Glasses)
 			&& A.Shoes.Equals(B.Shoes) && A.Scale == B.Scale && A.TorsoDeg == B.TorsoDeg
+			&& A.Shorts.Equals(B.Shorts) && A.Socks.Equals(B.Socks) && A.Iris.Equals(B.Iris) && A.Print.Equals(B.Print)
+			&& A.PrintAmount == B.PrintAmount && A.Sleeves == B.Sleeves
 			&& A.Figure == B.Figure && A.Hairstyle == B.Hairstyle && A.Hair.Equals(B.Hair));
 		// 38.12: the skin tone is one of the ten skin tones (WLGear::SkinTones), the hair one of the four colours
 		TestTrue(*FString::Printf(TEXT("%s: the skin tone comes from the table"), *Name), WLGear::SkinTones().Contains(A.Skin));
@@ -299,10 +302,16 @@ bool FWLRiderLookTest::RunTest(const FString& Parameters)
 		// own and the colour check could never fail
 		Looks.Add(FString::Printf(TEXT("%s|%s|%s|%s"), *A.Skin.ToString(), *A.Helmet.ToString(),
 			*A.Glasses.ToString(), *A.Shoes.ToString()));
+		if (A.Sleeves > 0.f)
+		{
+			AddInfo(FString::Printf(TEXT("-wllook=\"%s\" has contrast sleeves"), *Name));
+		}
+		Kits.Add(FString::Printf(TEXT("%s|%s|%s|%.0f|%.0f"), *A.Shorts.ToString(), *A.Socks.ToString(), *A.Print.ToString(), A.PrintAmount, A.Sleeves));
 		Builds.Add(FMath::RoundToInt(A.Scale * 1000.f));
 		Postures.Add(FMath::RoundToInt(A.TorsoDeg * 100.f));
 	}
 	TestTrue(FString::Printf(TEXT("64 bots wear %d different colour looks"), Looks.Num()), Looks.Num() >= 12);
+	TestTrue(FString::Printf(TEXT("64 bots wear %d different kits"), Kits.Num()), Kits.Num() >= 32);
 	TestTrue(FString::Printf(TEXT("64 bots have %d different builds"), Builds.Num()), Builds.Num() >= 24);
 	TestTrue(FString::Printf(TEXT("64 bots have %d different postures"), Postures.Num()), Postures.Num() >= 24);
 	// 38.12: a field is mixed — both figures, both hair styles and at least three hair colours

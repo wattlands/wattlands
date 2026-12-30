@@ -32,6 +32,7 @@ SLOTS = ["Rider_Skin", "Rider_Jersey", "Rider_Shorts", "Rider_Socks",
 JOINTS = ["pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "neck_01", "neck_02", "head", "ik_sit",
           "acc_helmet_road", "acc_helmet_tt", "acc_glasses", "acc_hair_a", "acc_hair_b", "acc_bottle",
           "ponytail_01", "ponytail_02", "acc_hat", "hat_tip_01", "hat_tip_02"] + ["%s_%s" % (bone, side) for side in ("l", "r") for bone in (
+    "hip_half", "knee_half", "shoulder_half",  # 129.4: turned by WLPose::Solve
     "clavicle", "upperarm", "lowerarm", "lowerarm_twist_01", "hand", "ik_grip", "thigh", "calf", "foot", "ball",
     *("%s_%02d" % (f, k) for f in ("thumb", "index", "middle", "ring", "pinky") for k in (1, 2, 3)))]
 
@@ -143,7 +144,7 @@ def check_uv(gltf, blob, level):
     vertices cover, no more: a face that wraps at the seam instead of running past u = 1 would squeeze the
     whole tile onto the narrow strip along the spine. Returns the lift and where the jersey hem sits once
     the lift is applied — the two figures must land on the same height there, whatever their hem."""
-    worst_u, worst_v, lifts = 0.0, 0.0, []
+    worst_u, worst_v, lifts, sleeves = 0.0, 0.0, [], 0
     jersey_bottom = None
     for mesh in gltf["meshes"]:
         for prim in mesh["primitives"]:
@@ -157,7 +158,10 @@ def check_uv(gltf, blob, level):
             for p, t in zip(pos, uv):
                 du = abs(t[0] - ((math.atan2(p[0], -p[2]) / (2.0 * math.pi) + 0.5) % 1.0)) % 1.0
                 worst_u = max(worst_u, min(du, 1.0 - du))
-                lifts.append(p[1] - 1.8 * (1.0 - t[1]))  # the constant the file shifts v by
+                lift = p[1] - 1.8 * (1.0 - t[1])  # the constant the file shifts v by
+                sleeve = lift > 0.45 and gltf["materials"][prim["material"]]["name"] == "Rider_Jersey"
+                sleeves += sleeve
+                lifts.append(lift - 0.9 * sleeve)  # 129.4: the sleeves read the tile half its height further on, without the print
             if gltf["materials"][prim["material"]]["name"] == "Rider_Jersey" and pos:
                 low = min(p[1] for p in pos)
                 jersey_bottom = low if jersey_bottom is None else min(jersey_bottom, low)
@@ -174,6 +178,7 @@ def check_uv(gltf, blob, level):
                     % (level, max(us) - min(us), arc))
     assert worst_u < 1e-3, "%s UV0 turns %.3f off the cylindrical convention (u = atan2(x, -z) / 2π + 0.5)" % (level, worst_u)
     assert lifts, level + " has no UV vertices"
+    assert sleeves > 0, level + ": the print runs round the sleeves"
     spread = max(lifts) - min(lifts)
     assert spread < 1e-3, "%s UV0 height varies by %.3f m across the mesh; every vertex shares one print lift" % (level, spread)
     lift, lowest, highest = sum(lifts) / len(lifts), min(lifts), max(lifts)
@@ -225,6 +230,35 @@ def joint_side(gltf, blob, name):
     return abs(sum(m[k] * t[k] for k in range(3))) / sum(m[k] ** 2 for k in range(3))
 
 
+def check_holes(gltf, blob, level):
+    """129.4: no patch of skin inside the jersey. The skin's pieces (joined by position) between hem and collar must be
+    whole arms or the neck, which reach out of that band; a patch lies in it entirely."""
+    for mesh in gltf["meshes"]:
+        for prim in mesh["primitives"]:
+            if gltf["materials"][prim["material"]]["name"] != "Rider_Skin":
+                continue
+            pos = [tuple(round(c, 4) for c in p) for p in accessor(gltf, blob, prim["attributes"]["POSITION"])]
+            root = {p: p for p in pos}
+
+            def find(p):
+                while root[p] != p:
+                    root[p] = root[root[p]]
+                    p = root[p]
+                return p
+            idx = [i[0] for i in accessor(gltf, blob, prim["indices"])]
+            for k in range(0, len(idx), 3):
+                a, b, c = (find(pos[i]) for i in idx[k:k + 3])
+                root[b] = a
+                root[find(c)] = a
+            pieces = {}
+            for p in root:
+                pieces.setdefault(find(p), []).append(p)
+            holes = [piece for piece in pieces.values() if min(p[1] for p in piece) > 1.03 and max(p[1] for p in piece) < 1.38]
+            arm = [len(piece) for piece in pieces.values() if max(p[1] for p in piece) > 1.10 and min(abs(p[0]) for p in piece) > 0.15]
+            assert len(arm) == 2, "%s: %d pieces of skin on the arms under the cuffs, expected two whole ones" % (level, len(arm))
+            assert not holes, "%s: %d patches of skin in the jersey, one at %s" % (level, len(holes), holes[0][0])
+
+
 def check_skin_shade(gltf, blob, level, figure):
     """100.3: COLOR_0 of the skin is make_rider_model.skin_shade: R ambient occlusion, G one minus the redder
     zones. The material multiplies the skin by R, so a missing attribute, one cast against the helmets and
@@ -258,6 +292,20 @@ def check_skin_shade(gltf, blob, level, figure):
     assert red > 0.3, "%s: no flush zone reaches %.2f" % (level, red)
 
 
+def check_cuff(gltf, blob, level):
+    """128.2: the glove's white cuff follows the forearm; a share of the thumb bones tears it when the thumb closes."""
+    names = [gltf["nodes"][i]["name"] for i in gltf["skins"][0]["joints"]]
+    worst = 0.0
+    for mesh in gltf["meshes"]:
+        for prim in mesh["primitives"]:
+            if gltf["materials"][prim["material"]]["name"] != "Rider_Trim":
+                continue
+            joints = accessor(gltf, blob, prim["attributes"]["JOINTS_0"])
+            weights = accessor(gltf, blob, prim["attributes"]["WEIGHTS_0"])
+            worst = max([worst] + [sum(w for j, w in zip(js, ws) if names[j].startswith("thumb_")) for js, ws in zip(joints, weights)])
+    assert worst < 0.1, "%s: the thumb holds %.2f of the glove's cuff" % (level, worst)
+
+
 def check_figure(folder, figure, out):
     paths = {level: os.path.join(folder, "rider_%s_%s.glb" % (figure, level)) for level in LEVELS}
     missing = [level for level, path in paths.items() if not os.path.exists(path)]
@@ -283,6 +331,8 @@ def check_figure(folder, figure, out):
         check_skin_shade(gltf, blob, level, figure)
         assert sorted(joints) == sorted(JOINTS), "%s joints: %s missing, %s extra" % (
             level, sorted(set(JOINTS) - set(joints)), sorted(set(joints) - set(JOINTS)))
+        check_cuff(gltf, blob, level)
+        check_holes(gltf, blob, level)
         lifts[level] = check_uv(gltf, blob, level)
         # 38.3 review: the hip joints sit well inside the shoulders (about half as wide); a slice through the
         # hanging hands once put them outside

@@ -29,11 +29,11 @@
 # floats" — and the mark leads back to it: -wlstartkm=12.345 with -wlshot=6 gives a still of that place (with
 # -wlwatts the bike rides those 6 s first, so start about 50 m earlier). Exact for a route without lead-in
 # (route 1, the default); a lead-in is counted from its start.
-# Needs ffmpeg and the engine at $UE_ROOT (default /Users/Shared/Epic Games/UE_5.8).
+# Needs ffmpeg and the engine at $UE_ROOT (default /Users/Shared/Epic Games/UE_5.9).
 # A running editor is not caught by the guard below: the script rewrites GameUserSettings.ini for the run and
 # restores it on exit.
 setopt pipefail
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 INI="$ROOT/Saved/Config/MacEditor/GameUserSettings.ini"
 OUTDIR="$ROOT/Saved/Video"

@@ -2302,13 +2302,12 @@ def check_herds(route):
 
 # 87.7 The grazing animals of the Quaternius pack (Scripts/import_animals.py), on the generated roads of Alps and
 # Villages. The GLB armature carries a 100x scale *and* its animation a large root transform, so the animated
-# mesh is about 54 km tall at actor scale 1 and hangs about 53 km below the actor origin (measured in the editor
-# with `update_joints_from_animation`). The scale brings each to storey height, the lift puts the hooves on the
-# ground: at the final scale the feet sit one body height below the actor.
+# mesh is about 54 km tall at actor scale 1; the scale brings each to its real height. 127.2: that root transform also
+# turns the animal upside down about its hooves, which stay at the actor origin: place_pastures rolls it back by 180 degrees
 ANIMAL_PATH = "/Game/Quaternius/Animals/%s/SkeletalMeshes/%s"
-# kind -> (actor scale, lift in cm)
-ANIMAL_SIZE = {"Cow": (0.0000276, 147.1), "Bull": (0.0000289, 155.2), "Horse": (0.0000337, 162.4),
-               "Donkey": (0.0000352, 137.9), "Alpaca": (0.0000202, 108.6), "Stag": (0.0000345, 147.8)}
+# kind -> actor scale
+ANIMAL_SIZE = {"Cow": 0.0000276, "Bull": 0.0000289, "Horse": 0.0000337,
+               "Donkey": 0.0000352, "Alpaca": 0.0000202, "Stag": 0.0000345}
 
 
 def animal_mesh(kind):
@@ -2403,7 +2402,7 @@ def place_pastures(road_actor, herds, world=None, clearings=(), road_signs=(), m
     for cx, cy, z0, radius, animals in centers:
         for i, animal in enumerate(animals):
             kind = animal
-            scale, lift = ANIMAL_SIZE[kind]
+            scale = ANIMAL_SIZE[kind]
             mesh, anim = animal_mesh(kind), animal_anim(kind, "Eating" if i % 3 else "Idle")
             if not mesh or not anim:
                 if kind not in warned:
@@ -2417,10 +2416,9 @@ def place_pastures(road_actor, herds, world=None, clearings=(), road_signs=(), m
             assert road_m >= HERD_ROAD_CLEAR_M, "%s of the herd at %.0f/%.0f: %.1f m from the road" % (
                 kind, cx, cy, road_m)
             z = ground(world, x, y, z0, 20000.0)
-            # the animation root leaves the mesh one body height below the actor: lift it onto the trace
             actor = spawn(unreal.SkeletalMeshActor)
-            actor.set_actor_location(unreal.Vector(x, y, z + lift), False, False)
-            actor.set_actor_rotation(unreal.Rotator(0.0, 0.0, (i * 97.0 + cx * 0.01) % 360.0), False)
+            actor.set_actor_location(unreal.Vector(x, y, z), False, False)
+            actor.set_actor_rotation(unreal.Rotator(180.0, 0.0, (i * 97.0 + cx * 0.01) % 360.0), False)
             actor.set_actor_scale3d(unreal.Vector(scale, scale, scale))
             comp = actor.skeletal_mesh_component
             comp.set_skeletal_mesh(mesh)

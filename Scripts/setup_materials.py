@@ -34,7 +34,7 @@ The Interchange import runs asynchronously and would overwrite a reparent done i
 - MPC_Season: season 0..1 for autumn leaves (`Leaf`) and snow (`Snow`) in ground and foliage
 - MPC_RVT: Blend 0..1 switches the ground blend of the props (94.3, off where there is no landscape)
 Invocation (headless):
-  UnrealEditor-Cmd Wattlands.uproject -ExecutePythonScript=Scripts/setup_materials.py -unattended -nullrhi
+  UnrealEditor-Cmd Wattlands.uproject -ExecutePythonScript=Scripts/setup_materials.py -unattended -RenderOffScreen
 """
 import json
 import os
@@ -104,7 +104,7 @@ def link(src, dst, dst_input="", src_output=""):
 
 
 def mask(mat, src, channels, x, y):
-    """ComponentMask with exactly these channels ("b", "rg"). New masks in UE 5.8 already have R and G enabled."""
+    """ComponentMask with exactly these channels ("b", "rg"). New masks since UE 5.8 already have R and G enabled."""
     m = node(mat, unreal.MaterialExpressionComponentMask, x, y, **{c: c in channels for c in "rgba"})
     link(src, m)
     return m
@@ -393,7 +393,10 @@ def bike_material():
 JERSEY = ("float2 cell = frac(UV / Spacing) - 0.5;\n"
           "float dots = (1.0 - step(Radius, length(cell))) * Dots;\n"
           "float3 cloth = lerp(Tint.rgb, DotColor.rgb, dots);\n"
-          "return lerp(cloth, cloth * 0.25, 1.0 - Print);")
+          # 129.5: the print in its own colour (alpha 1) or a darker shade of the cloth; v above 0.6 are the sleeves
+          # (make_rider_model.py cylindrical_uv lays them half a tile further down)
+          "float3 ink = lerp(cloth * 0.25, PrintTint.rgb, PrintTint.a);\n"
+          "return lerp(cloth, ink, max((1.0 - Print) * PrintAmount, Sleeves * step(0.6, UV.y)));")
 
 def slope_uv(mat, tile_param, tile_default, x, y):
     """SLOPE_UV as a node: main output the UV, plus the outputs Dx and Dy for slope_texture()."""
@@ -451,7 +454,7 @@ def jersey_material():
     custom = node(mat, unreal.MaterialExpressionCustom, -200, 200, code=JERSEY,
                   output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, description="Jersey")
     inputs = []
-    for name in ("UV", "Tint", "DotColor", "Dots", "Spacing", "Radius", "Print"):
+    for name in ("UV", "Tint", "DotColor", "Dots", "Spacing", "Radius", "Print", "PrintTint", "PrintAmount", "Sleeves"):
         ci = unreal.CustomInput()
         ci.set_editor_property("input_name", name)
         inputs.append(ci)
@@ -474,6 +477,10 @@ def jersey_material():
     else:
         print_input = node(mat, unreal.MaterialExpressionConstant, -600, 800, r=1.0)
     link(print_input, custom, "Print")
+    link(node(mat, unreal.MaterialExpressionVectorParameter, -1000, 900, parameter_name="PrintTint",
+              default_value=unreal.LinearColor(0, 0, 0, 0)), custom, "PrintTint", "RGBA")
+    link(scalar(mat, "PrintAmount", 1.0, -1000, 1050), custom, "PrintAmount")
+    link(scalar(mat, "Sleeves", 0.0, -1000, 1150), custom, "Sleeves")
     mel.connect_material_property(custom, "", MP.MP_BASE_COLOR)
     # Neon world (23.2): the kit glows in GlowTint, which AWLBike sets to the kit colour or, for a
     # near-black kit, to a neon accent. Dots and print stay in the base colour; Glow stays 0 elsewhere.
@@ -568,16 +575,34 @@ def rider_skin_material():
     # 100.3: COLOR_0 from make_rider_model.skin_shade: R ambient occlusion (eye sockets, ears, folds), G one minus
     # the redder zones (ears, nose, cheeks, knees, knuckles, elbows). White is neutral: a mesh without it is open, no flush
     shade = node(mat, unreal.MaterialExpressionVertexColor, -900, 0)
+    # 129.4: B one minus the pale strip under sleeve and shorts; Tone.r the blood in patches (T_RiderSkin_M, 0.5 neutral)
     shaded = node(mat, unreal.MaterialExpressionCustom, -350, 250,
                   code="float3 c = Base.rgb * lerp(1.0, Shade.r, AOStrength);\n"
-                       "return lerp(c, c * Flush.rgb, saturate(1.0 - Shade.g));",
+                       "c = lerp(c, c * Flush.rgb, saturate(1.0 - Shade.g));\n"
+                       "c *= lerp(float3(1.14, 1.20, 1.24), 1.0, saturate(Shade.b));\n"
+                       "return c * (1.0 + Mottling * (Tone.r - 0.5) * float3(-0.5, -1.3, -1.1));",
                   output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, description="SkinShade")
-    _custom_inputs(shaded, ["Base", "Shade", "AOStrength", "Flush"])
+    _custom_inputs(shaded, ["Base", "Shade", "AOStrength", "Flush", "Tone", "Mottling"])
+    tone_path = rider_tex("T_RiderSkin_M")
+    if tone_path:
+        # about 20 cm a tile, so the patches are 1 to 5 cm; a whole number of turns round the body
+        tone_uv = op(mat, unreal.MaterialExpressionMultiply, uv, scalar(mat, "ToneTile", 9.0, -1000, 1500), -800, 1500)
+        tone = texture(mat, "SkinTone", tone_path, tone_uv, -600, 1500, "linear")
+        gloss = node(mat, unreal.MaterialExpressionCustom, -350, 1300, code="return saturate(Rough + 0.16 * (Tone.g - 0.5));",
+                     output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1, description="Gloss")
+        _custom_inputs(gloss, ["Rough", "Tone"])
+        link(rough, gloss, "Rough")
+        link(tone, gloss, "Tone")
+        rough = gloss
+    else:
+        tone = node(mat, unreal.MaterialExpressionConstant3Vector, -600, 1500, constant=unreal.LinearColor(0.5, 0.5, 0.5, 1))
+    link(tone, shaded, "Tone")
+    link(scalar(mat, "Mottling", 0.16, -600, 1700), shaded, "Mottling")
     link(base, shaded, "Base")
     link(shade, shaded, "Shade")
     link(scalar(mat, "AOStrength", 0.75, -900, 150), shaded, "AOStrength")
     link(node(mat, unreal.MaterialExpressionVectorParameter, -900, 100, parameter_name="FlushTint",
-              default_value=unreal.LinearColor(1.0, 0.72, 0.70, 1)), shaded, "Flush")
+              default_value=unreal.LinearColor(1.0, 0.82, 0.80, 1)), shaded, "Flush")  # 129.1: 0.72 lit the elbows orange
     mel.connect_material_property(shaded, "", MP.MP_BASE_COLOR)
     mel.connect_material_property(rough, "", MP.MP_ROUGHNESS)
     # 100.3: subsurface scattering (SSP_RiderSkin, see subsurface_profile) so light bleeds red through ears, nose
@@ -589,14 +614,15 @@ def rider_skin_material():
                                   MP.MP_SPECULAR)
     if mask_path:
         # ScatterAmount: the separable fallback (Config/DefaultEngine.ini, r.SSS.Burley.Quality=0) at full
-        # scatter turned the face orange-red; half of it keeps the soft terminator without the tint
+        # scatter turned the face orange-red. 129.1: half of it still made elbows and knees glow in hard sun with a red
+        # rim at every shadow edge; 0.15 only softens the terminator
         scatter = node(mat, unreal.MaterialExpressionCustom, -350, 900,
                        code="return Amount * (1.0 - saturate(max(Mask.b, MaskA)));",
                        output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1, description="Scatter")
         _custom_inputs(scatter, ["Mask", "MaskA", "Amount"])
         link(face, scatter, "Mask")
         link(face, scatter, "MaskA", "A")
-        link(scalar(mat, "ScatterAmount", 0.5, -600, 1000), scatter, "Amount")
+        link(scalar(mat, "ScatterAmount", 0.15, -600, 1000), scatter, "Amount")
         mel.connect_material_property(scatter, "", MP.MP_OPACITY)
     return finish(mat, (unreal.MaterialUsage.MATUSAGE_SKELETAL_MESH,))
 

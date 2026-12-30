@@ -6,7 +6,7 @@ the build pipeline and the structure of the code. The entry point is [README.md]
 
 ## Prerequisites
 
-- Unreal Engine 5.8 via the Epic Games Launcher, installed under `/Users/Shared/Epic Games/UE_5.8`
+- Unreal Engine 5.9 via the Epic Games Launcher, installed under `/Users/Shared/Epic Games/UE_5.9`
   (other path: set the environment variable `UE_ROOT`)
 - Xcode with the Metal Toolchain; the game does not start without it:
   `xcodebuild -downloadComponent MetalToolchain`
@@ -37,7 +37,7 @@ If you already have a built checkout, copy the file from there.
 After changes to the C++ code only, the build is enough:
 
 ```sh
-"/Users/Shared/Epic Games/UE_5.8/Engine/Build/BatchFiles/Mac/Build.sh" \
+"/Users/Shared/Epic Games/UE_5.9/Engine/Build/BatchFiles/Mac/Build.sh" \
   WattlandsEditor Mac Development -project="$PWD/Wattlands.uproject"
 ```
 
@@ -49,13 +49,14 @@ Double-click `Wattlands.uproject` in the Finder, or in the Epic Games Launcher u
 From the terminal:
 
 ```sh
-open -a "/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor.app" --args "$PWD/Wattlands.uproject"
+open -a "/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor.app" --args "$PWD/Wattlands.uproject"
 ```
 
 The editor loads the jungle route. The first start takes a few minutes because shaders are compiled.
 
 The editor starts an MCP server on `http://127.0.0.1:8000/mcp`, through which Claude Code can control the running editor
-(plugins `ModelContextProtocol` and the toolsets Editor, Live Coding, Automation Test, Config Settings). `.mcp.json` connects
+(plugin `ModelContextProtocol`; since UE 5.9 the engine enables `AllToolsets` by default, which brings all toolsets, not only
+the ones named in `Wattlands.uproject`; the packaging scripts switch them off for the cook). `.mcp.json` connects
 Claude Code to it. Autostart is set once by `Saved/Config/MacEditor/EditorPerProjectUserSettings.ini`:
 
 ```ini
@@ -121,7 +122,9 @@ Render resolution (100, 85, 67 or 50 % of the window), Frame rate (Unlimited, 30
 Music, Effects and Ambience (0–100 % each). World & graphics: detail level, time of day (Real time, Morning, Noon, Evening, Night),
 weather (Sunny, Cloudy, Rain, Fog), season (Automatic, Summer, Autumn, Winter) and liveliness (Little,
 Normal, Lots).
-Enter on "Graphics" picks the detail level by hardware test. Weight, FTP, HUD, HUD style, units, language, sound, music, effects, ambience,
+Enter on "Graphics" picks the detail level by hardware test. The first start runs it too; a graphics card without SM6 gets the
+lowest level at half render resolution instead, because an old Radeon R4 hung in the test (116.5, 29.12.2026). `HardwareTest` in
+`[Wattlands.Detail]` of GameUserSettings.ini is `running` during the test (found at a start: the test killed the game, lowest level), then `done` or `skipped`. Weight, FTP, HUD, HUD style, units, language, sound, music, effects, ambience,
 time of day, weather, season, liveliness and frame rate are stored by the rider profile (GameUserSettings.ini), the
 resolution and the render resolution are written by the engine into the same file. The render resolution is kept when the
 detail level changes (the hardware test measures it anew); the 3D world is upscaled (TSR), HUD and menus stay
@@ -286,10 +289,11 @@ and background become soft. Enter saves the image without HUD in `Saved/Screensh
 back into the ride. Motion blur is off in it, otherwise the last image would stay smeared.
 
 R, G, B and V trigger a gesture for three seconds: thumbs up (fist next to the head, thumb up),
-wave (hand above the head, swings), elbow (elbow out) and victory pose (upper body upright,
-both arms in a V). The hand shows the matching finger position (extended thumb,
+wave (the forearm swings beside the head, palm forward), elbow (elbow out) and victory pose (upper body upright,
+both arms stretched in a V, chin up; 3.8 seconds). A gesture that replaces another glides over from it (129.2). The hand shows the matching finger position (extended thumb,
 extended index finger or open hand); "Point" (index finger forward) sits only in the gesture flyout of the bar. The right arm
-detaches from the handlebar for this and glides softly back (the victory pose takes both arms). In a race the leader in the last 25 meters
+detaches from the handlebar for this and glides softly back (the victory pose takes both arms). In a race the leader 1.6 seconds before the line
+(129.2, so the arms are up at the line at any speed)
 and the winner at the line take the victory pose by themselves (online the winner reported by the relay); it
 holds briefly so that the results list does not cover it.
 
@@ -297,21 +301,52 @@ T takes the bottle from the holder on the down tube: The upper body leans to the
 from the handlebar, fetches the bottle, brings it upright to the mouth, tips it there with two to three sips
 and puts it back. X shakes out an arm, first the right, sometimes the left afterwards; they take
 five to eight and three to four seconds respectively. By itself the rider drinks every four to eight
-minutes, shakes out every five to ten minutes; both only when seated, without sprint, aero or tuck, from
-15 km/h and not on the last kilometer of a race. Every bike carries a bottle holder.
+minutes, shakes out every five to ten and wipes the face every two and a half to seven (129.5); all only when seated, below 1.2 × FTP, without tuck, between 6 and
+45 km/h, not in a bend and not on the last kilometer of a race. The hands first go to the hold for riding with one
+hand (tops, or the base bar of the time trial bike). A key pressed when it does not fit, or while
+something else runs, waits up to eight seconds. Every bike
+carries a bottle holder.
+
+What moves while nothing happens (129.2, `AWLBike::TickLife`): breathing, 14 a minute at rest to 42 above threshold; the
+weight shifts on the saddle while coasting; the eyes go into the bend, stay level in a lean, and glance to the side or back
+every 10 to 32 seconds. The pedals of a coasting rider come level, in a bend the inner one goes up. Out of the saddle the bike
+rocks away from the pushing leg. The level of detail follows the size on the screen (distance times zoom, 129.1).
+
+Movements (129.3). *Stop:* the rider sees it coming by the way the bike slows down (about 1.3 s ahead): hands to the hoods, where they stay until the start is over, the stand
+pedal goes down, the hips come off the saddle; below 0.3 m/s the foot leaves the pedal, the bike tips towards it and the shoe lands
+flat (`WLPose::StopPhase`, `StopReady`). *Start:* the same backwards; the foot stays where it stands on the road while the bike rolls
+away, and the first strokes are slow. *Change of hold:* one hand after the other lifts 4.5 cm off the bar with open fingers
+(`WLPose::ChangeHold`, 0.9 s). *Braking* (Shift, or slowing by more than 1.5 m/s², so bots and relay riders too): from the tops to
+the hoods, from the aero bars to the base bar, index and middle finger on the lever; in the drops the hand stays closed, because it
+holds the lower bend, out of reach of the lever. Slowing down for a bend is no stop, slowing down on a ramp no braking. A grip
+chosen with L comes back afterwards. The logic is `WLPose::FStopClock` and `FGripClock::Lend`. *Ankle:* heel down on the push, toes down on
+the way up, 24 degrees in all; the pedals tilt with it (`WLPose::FootTiltDeg`). On flat bars the knuckles point 10 degrees down, so the
+wrist is bent less.
+
+Variety (129.5). *Small gestures*, local only: every 2.5 to 7 minutes the back of the glove goes across the face
+(`EActivity::Wipe`), and who coasts for 40 to 100 seconds on end gets out of the saddle for 3 to 5 (`WLPose::FStretchClock`). *Field:* bots
+also differ in shorts, socks, eyes, the jersey's print (`PrintTint`, `PrintAmount`) and contrast sleeves (`Sleeves`), all from the
+name (`WLGear::BotLook`). Relay riders, the player and a riding group (one kit
+for all) keep the standard print. ponytail: slimmer and heavier builds are left out;
+they need their own meshes or morph targets.
+
+Model (129.4). The torso of the jersey is smoothed cloth 2 to 3.5 mm off the body (`loosen_jersey`), the shoes have a 9 mm sole. Six
+helper bones at hips, knees and shoulders turn by half of what the joint does (`add_helpers`, `FRig::Halves`), so a bent knee keeps
+its thickness; linear skinning alone kept 58 % at 110 degrees. The sleeves read the kit tile half its height further on, where it
+has no print. The skin has blotches and uneven gloss (`T_RiderSkin_M`) and a pale strip under sleeves and shorts (COLOR_0 B).
 
 The rider changes grip by themselves while seated: uphill above 5 % at moderate load to the tops,
 in a hard attack (from 1.3 × FTP) and on fast descents to the drops, in a sprint standing; on
 the time trial bike above 25 km/h and flatter than 4 % to the aero bars, otherwise on the base bar. City, trekking and BMX bikes
-stay on the straight grip. Every three to ten minutes their habit changes, so that even calm
-rides show both postures. L changes the grip by hand and holds the choice for three minutes against the
+stay on the straight grip. A climb out of the saddle goes to the hoods. On calm rides the hoods last three to ten minutes, tops
+and drops a third of that (129.2), so about three quarters of the time is on the hoods. L changes the grip by hand and holds the choice for three minutes against the
 automation; the "Grip" badge in the HUD shows the current posture.
 
 #### Key bindings
 
 | Key | Function |
 |---|---|
-| Arrow up / down | Raise / lower power (watts); in a workout with trainer instead the base (FTP) by ±1 % (up to ±10 %) |
+| Arrow up / down | Raise / lower power (watts); in a workout with trainer instead the base (FTP) by ±1 % (10–200 %) |
 | N | In a workout: skip the current segment (jumps to the start of the next); on the last segment N does nothing |
 | Arrow left / right | Change lane (soft, the bike turns into the new direction, up to 1 m before the road edge); before a junction: the arrow toward the junction takes it, the other stays on the route. With "Steering: By hand" they turn the handlebar (see below) |
 | Page up / Page down | Virtual gear (1–12) on the trainer (virtual shifting): higher = harder |
@@ -417,7 +452,7 @@ space bar. A running power-up only shows its remaining time there.
 Without the editor as a standalone game:
 
 ```sh
-"/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor" "$PWD/Wattlands.uproject" /Game/Maps/City -game -DisablePython -windowed -ResX=1600 -ResY=900
+"/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor" "$PWD/Wattlands.uproject" /Game/Maps/City -game -DisablePython -windowed -ResX=1600 -ResY=900
 ```
 
 On first launch the game measures CPU and GPU and picks the detail level itself. The choice is saved in
@@ -676,7 +711,7 @@ darker weed fields. Rivers, brooks, oases and fountains leave it at 0 (their own
 Cost: 0.13 ms (`SingleLayerWater` 0.57 → 0.70 ms, bridge at km 0.35 of Inselacht, two runs each, 1600×900, detail
 level 4). Measured per pass with the engine's CSV profiler: `-csvGpuStats -csvCaptureFrames=500` plus
 `-dpcvars=r.GPUCsvStatsEnabled=1`, median of the last frames; the file lands in
-`~/Library/Application Support/Epic/UnrealEngine/5.8/Saved/Profiling/CSV`. One pass repeats to about 0.03 ms, while the
+`~/Library/Application Support/Epic/UnrealEngine/5.9/Saved/Profiling/CSV`. One pass repeats to about 0.03 ms, while the
 whole frame time of the same build varies by up to 6 ms from run to run and cannot show a change this small.
 
 **Beach (109.2, 23.12.2026).** Surf and wash share one clock, `SURF_CLOCK` in `setup_materials.py`: a wave every 9 s,
@@ -997,6 +1032,10 @@ Jungle km 2.7 21.8 → 27.6 fps, Coast km 9.4 22.8 → 25.6. The crowns stay ful
 - *Life and light (125.5):* people at the water, at the huts and in the towns (from detail level 2 on, following the liveliness), gulls
   with real wings, parked cars. A rose evening (`WLLook::Evening`), sea mist from six to eight (`WLLook::SeaMist`), and light under the
   nearest lamps at night: `LightLamps` now takes the nearest road of the whole network.
+- *Slopes and bridge ends (127.1):* what is parked or stands long on the paving (cars, benches, tables) takes the slope of the
+  road (`TownPavingAt`, `WLParkedRotation`; also the parked cars of the City), lamps and palms stay upright. `AddRibbon` splits a road
+  piece until it lies within 2 cm of the line the bike rides (`WLChordSagCm`): at the bridge ends the height changes by up to 2 m on
+  a few metres between two level ends, the 20 m pieces lay up to 44 cm off and the bike dived into the asphalt.
 
 Knobs for the frame rate:
 
@@ -1072,6 +1111,44 @@ filter, Nanite, clouds, fog, thinner trees, volumetric fog grid. One Lumen level
 render resolution remains the second lever (menu row Display → Render resolution, takes effect immediately):
 85 % 49 fps, 67 % 61 fps (measured 28.10.2026).
 
+**UE 5.9 against 5.8** (116.3, 28.12.2026, Apple M4 Pro, 1600×900, 250 W from km 2.5, `-wlshot=30`; median of two
+runs, fps 5.8 → 5.9; the frame rate is capped at 120):
+
+| World | Level 0 | Level 1 | Level 2 | Level 3 | Level 4 |
+|---|---|---|---|---|---|
+| City | 120 → 120 | 76.1 → 79.4 | 57.7 → 58.3 | 46.5 → 47.4 | 42.0 → 42.2 |
+| Sella | 120 → 120 | 76.6 → 81.6 | 61.5 → 62.8 | 51.0 → 52.0 | 42.5 → 42.7 |
+| Jungle | 57.5 → 57.7 | 40.9 → 42.6 | 33.9 → 34.1 | 29.6 → 29.9 | 26.4 → 26.4 |
+| Coast | 82.2 → 83.8 | 48.9 → 51.0 | 41.2 → 41.4 | 34.9 → 35.0 | 28.1 → 27.9 |
+
+The 5.9 side of City (levels 1 to 4), Sella and Jungle was measured again two hours after the 5.8 side, with the material fix below; one control run per world on 5.8
+at level 3 differed by at most 1.3 %. `perf_riders.sh`, median of three: A (200 riders) 43.6 → 45.2 fps, B (race with
+20 bots) 44.2 → 45.4, C (normal ride) 69.4 → 70.4. The 5.8 numbers above (54.6 fps in the city and so on) are from the world of
+2.11.2026, which has grown since; compare only within this table.
+
+After the content rebuild (116.4, new rider on the 5.9 side), all worlds at level 3, same conditions, fps 5.8 → 5.9: Alps 39.7 → 40.3, City 46.7 → 47.4,
+Coast 35.0 → 34.9, Desert 51.0 → 51.6, Ice 42.0 → 42.2, Jungle 29.4 → 30.1, Neon 42.0 → 43.0, Sella 50.4 → 50.4, Station 57.6 → 58.4,
+Stelvio 34.2 → 34.5, Villages 44.5 → 44.9. Packaged app on the Coast (km 2.5, dynamic camera): 28.6 (release 1.4) → 28.8 fps, two runs each.
+
+What 5.9 changes: level 1 is faster, probably because the engine now filters the sun's shadows there more cheaply
+(`r.Shadow.Virtual.ProjectionMethodDirectional=1`; no disturbing difference in the pictures). Level 0 loses the volumetric clouds; the sky of
+the Coast stood empty, so `DefaultScalability.ini` turns them on again (98.5 → 83.8 fps there, still not below 5.8). All other cvars in our
+two config files exist unchanged.
+
+**Imported glTF materials need their usage flags** (116.3): they are instances of `/InterchangeAssets/gltf/M_Default`, an asset of the engine.
+Without the flags for instanced meshes and Nanite the game draws the grey default material. Up to 5.8 `import_space_kit.py` had saved the flags
+into the engine folder; a fresh engine lacked them, and the palms of the Coast were grey. `Scripts/set_material_usage.py` now sets them on our
+own instances after the last import (run it by hand after a single import); `check.sh` fails on "missing usage flag" in the game log of a map.
+
+**Material scripts need a renderer** (116.4): in 5.9 `recompile_material` stops with an error under `-nullrhi`. `setup_materials.py` and
+`setup_space.py` therefore run with `-RenderOffScreen` in `build_all.sh`; the import and map stages stay with `-nullrhi`. Warnings such as "No inputs to
+Single Layer Water Material" in `setup-materials.log` come from half-built graphs and are harmless as long as the game log has none.
+
+**Editor plugins and the package** (116.3): `AllToolsets` is on by default in 5.9 and pulled Movie Render Pipeline and OpenColorIO into the game
+binary, while the cook runs without it (`-DisablePlugins`): the packaged app stopped at start with "Missing global shader
+FOpenColorIOInvalidPixelShader". `Wattlands.uproject` therefore names it for the editor target only; the `EditorOnly` of the plugin itself is
+not enough. Any other toolset enabled by hand needs the same `TargetAllowList`.
+
 ### 4. Riding with a smart trainer
 
 Start the bridge in the terminal first, then the game. It connects the trainer via Bluetooth (FTMS),
@@ -1134,10 +1211,19 @@ The Calibrate row starts the FTMS spindown on a trainer with a control point (En
 up to about 30 km/h and let it coast; the screen shows the status (running, done,
 failed/not supported, do not pedal). A plain power meter cannot be calibrated.
 
-The game reads a Click remote (v1) with `-wlbuttons` (or if Bluetooth is running anyway): Plus acts like arrow right, minus like arrow left, i.e. lane change and
-turn-off. The
-buttons arrive in plain text after the remote's handshake text. Newer BLE remotes
-(Click v2 and handlebar controllers) encrypt their packets (ECDH/AES) and are not supported.
+The game reads Zwift Click remotes with `-wlbuttons` (or if Bluetooth is running anyway), plain text without
+bonding (`Docs/research-zwift-click.md`). A Click v1 (service `19ca…0001`, frames `0x37`) opens its buttons
+after the handshake text "RideOn"; its Plus acts like arrow right, minus like arrow left, i.e. lane change
+and turn-off. A Click v2 pair (two pods, service `FC82`, frames `0x23` with a 32-bit button mask) connects
+both pods (left and right told apart by the manufacturer byte `0x0A`/`0x0B`), opens the plain session
+("RideOn" 02 03, then 00 08 00 and 00 08 10, FF 04 00), sends a bare "RideOn" every 3 s and resets a pod
+(`0x18`) after 55 s of silence or when it announces that it stopped (the left pod locks without a recent
+Zwift app unlock), so it reboots and reconnects before it falls asleep. Both pods mirror each press, so a
+button fires only once. Left/right steer like the arrow keys, up/down and + / - shift the gears unless ERG
+holds the watts (a running workout in ERG mode), Z switches the camera, A uses a power-up, B opens the
+pause menu and Y gives a thumbs up (the first gesture). While a menu is open the arrows navigate, A
+confirms like Enter and B goes back like Escape.
+Older encrypted remotes (Zwift Play, some Click v1 units, ECDH/AES) are not supported.
 After five failed connection attempts the search gives up; heart rate and cadence sensors
 still connect automatically.
 
@@ -1257,7 +1343,7 @@ because helmet and hat exclude each other. The dark parts — gloves, straps, so
 helmet lining and the panels of the road helmet — share the shorts slot. Without these contrasting areas the jersey reads
 like a T-shirt. The body comes as a CC0 base mesh from Blender Studio (`RawAssets/HumanBaseMeshes/`, the script
 downloads it on the first run); everything else the script cuts in: jersey with sleeves, shorts, socks and
-full-finger gloves as material zones, plus cuffs, collar, zipper, three back pockets, helmet with
+fingerless gloves as material zones, plus cuffs, collar, zipper, three back pockets, helmet with
 panels and chin strap, sport glasses and cycling shoes. Blender weights the skin to the skeleton, the added parts
 inherit the weight of the nearest body point, in the end four influences per vertex remain.
 The skeleton has 70 bones (38.3): clavicles, two neck vertebrae, forearm twist, 30 finger bones,
@@ -1286,7 +1372,7 @@ pronounced in sprint and out-of-the-saddle than at a calm ride, slightly stronge
 (upright at a calm ride, flatter at threshold), a slight swaying pull and a soft blend into
 supertuck and out-of-the-saddle take the robotic look from the model. Jersey, helmet, glasses and shoes take the garage colors; the
 jersey has a collar, a zipper and three back pockets, the figure chin straps with a buckle and
-full-finger gloves. Since 100.6 the road helmet follows an aero road helmet: a closed shell that reaches a good 1 cm further
+fingerless gloves. Since 100.6 the road helmet follows an aero road helmet: a closed shell that reaches a good 1 cm further
 back (3 cm tail, of which the Kamm cut takes 14 mm) and ends in a flat Kamm tail, plus dark
 panels 2 mm above the shell (4 mm on Mid) —
 roof field, one channel each next to the nose shield, a long channel that rises backward on each side, and the diffuser
@@ -1317,7 +1403,15 @@ The road helmet sits to target values (rim 20–21 mm above the brow,
 neck strap 10 mm below the ear line), the glasses temples end above the ear and run 4 mm in front of the skin over the
 straps; `Scripts/rider_lods_check.py` checks the UV1 direction (brow at low V, chin at high V) and the neutral spots.
 On climbs from 7 % and 90 % FTP as well as in sprints from 160 % FTP he goes out of the saddle (pelvis forward and up,
-swaying in the stroke); after a segment best time the jersey color changes (see Segments).
+swaying in the stroke). *Contact in every posture (128.1):* `WLPose::Riding` builds the whole pose of a hold (seated, working, tucked, out of the
+saddle, stopped); off the saddle the torso is not a fixed angle but the one at which the arms just reach this bike's hold (`ReachPitch`), so the
+palms stay on every bar. At a stop the shoe is placed on the road and turned back into the bike that leans 7°, the hips stand over the top tube.
+On the time trial bike the hands go to the base bar before the rider stands up or below 11 km/h. In the supertuck they hold the tops.
+*Time trial position (128.3):* the elbow rests on a pad over the base bar (`PAD_AT` in `Scripts/bike_bars.py`), the extensions end 23 cm past the
+bar and the torso rides at 19°; that bends the elbow about 80°. With 8° and 37 cm the arms were nearly straight (39°).
+*Little finger and gloves (128.2):* the base mesh spreads the little finger; `finger_joints` puts its bones inside it and `Solve` turns it in beside the
+ring finger before it curls. The gloves end at each finger's own plane (`Zones.finger_cuts`) with a hem, the cuff sits 3.6 cm behind the wrist joint.
+`Wattlands.Pose.Contact` checks palms, feet, elbows, knees and the sole on every bike and hold with both figures. After a segment best time the jersey color changes (see Segments).
 The road bike, like the rest of the world, is built from primitives (frame tubes, disc wheels with spokes, fork,
 stem, brake hoods, chain, chainring, cranks). The frame follows the geometry of a Canyon Aeroad CFR in size M
 (reach 393, head angle 73.3°, seat angle 73.5°, chainstay 410, wheelbase 990 mm), with flat aero tubes instead of
@@ -1455,14 +1549,15 @@ behind you) and their ridden power in W/kg (3-s average, so live even during att
 Builds the game, cooks the start map and the ten built-in worlds including materials and figures and puts the result into
 `Dist`: the package `Dist/Mac` with `Wattlands.app` (the contents are inside the bundle, the workout library as
 loose `.zwo` under `Contents/UE/Wattlands/Workouts`), next to it `Wattlands-start.command` (double-click) and
-`trainer_bridge.py`, and the installer `Dist/wattlands-<version>-mac.dmg` (version from `ProjectVersion` in
-`Config/DefaultGame.ini`). The DMG is a ULFO image with the volume `Wattlands`: `Wattlands.app`,
-a link to `Applications`, `CREDITS.md` and `NOTICES.txt`. It is built from a staging copy via `cp -cR`
-(a clone, no second 2.4 GiB set), and every run mounts it and checks app, link, credits, version
-and signature (`codesign --verify --deep --strict`). `--dmg-only` builds and checks the image from an
-existing `Dist/Mac`, without building or cooking again. Signing is ad hoc; `CODESIGN_IDENTITY`
-(Developer ID) and `NOTARY_PROFILE` (notarytool keychain profile) switch on signing with hardened runtime,
-notarization and stapling, with `get-task-allow` dropped from the entitlements.
+`trainer_bridge.py`, the installer `Dist/wattlands-<version>-mac.dmg` (version from `ProjectVersion` in
+`Config/DefaultGame.ini`) and the content packs in `Dist/Content` (since 130.4, below). The DMG is a ULFO image
+with the volume `Wattlands`: `Wattlands.app`, a link to `Applications`, `CREDITS.md` and `NOTICES.txt`. It is built
+from a staging copy via `cp -cR` (a clone, no second copy on the disk), and every run mounts it and checks app,
+link, credits, version and signature (`codesign --verify --deep --strict`) and that the app carries chunk 0
+(`pakchunk0-Mac.{pak,ucas,utoc}`, `global.{ucas,utoc}`) and no chunk pak of the content packs. `--dmg-only`
+builds and checks the image from an existing `Dist/Mac`, without building or cooking again. Signing is ad hoc;
+`CODESIGN_IDENTITY` (Developer ID) and `NOTARY_PROFILE` (notarytool keychain profile) switch on signing with
+hardened runtime, notarization and stapling, with `get-task-allow` dropped from the entitlements.
 **Start crash (fixed in 1.4):** one to three starts in forty of the packaged app died at once in `FLLMTracker::PopTag`
 (1.3 as well): the engine clears its memory tracker on the game thread while AppKit allocates on the main thread.
 `Mac/WLStartMac.mm` switches the tracker off before the game thread exists; the log says `WL start: memory tracker off`.
@@ -1476,16 +1571,97 @@ world paks against the old base then have to be rebuilt). After the cook it chec
 (`Scripts/world_package.py check-base`, 69.3; replaces the 1 GB lower bound from 98.1): every map from `MapsToCook`
 must be present as `Wattlands/Content/Maps/<Map>.umap` and every folder from `DirectoriesToAlwaysCook` with
 at least one file — a cook against leftover release data otherwise packs only the difference, and the app
-starts without worlds or shared assets — and no file under `Plugins/Worlds/`, because download worlds do not
+starts without worlds or shared assets —, the Coast's road network `Scripts/coast_network.json`, which the game reads at
+runtime (127.3; 1.4 shipped without it and rode a fallback lap), and no file under `Plugins/Worlds/`, because download worlds do not
 belong in the base.
 
-**Size of the base** (69.8): a GitHub release file may have at most 2 GiB. `Scripts/share_textures.py` (a stage of
+**Content packs** (130.4, `Docs/konzept-inhalt-download.md`): since 1.5 the assets no longer travel inside the
+app. The base cook is chunked (`bGenerateChunks=True` in `Config/DefaultGame.ini` plus
+`+PackageChunkListFiles=(ChunkId=N,File="Saved/ContentPacks/<Id>.txt")`, written by
+`Scripts/content_package.py chunk-mode on` and taken back by `chunk-mode off`; `package_mac.sh` and
+`windows.ps1 package` (130.7) switch it on only around their cook, a trap (Mac) or `finally` (Windows) restores
+the file on any exit, and `package_world.sh` refuses to start while
+`bGenerateChunks=True` is in the ini because a chunked DLC cook would put `pakchunk0` into the plugin's pak
+name). Chunk 0 stays in the app and is called Core: `Maps/Menu`, `Materials`, `Bikes`, `Rider`, `Music`, `UI`,
+`WorldShots`, `Trainer`, `Ads`, `PolyHaven/Textures/asphalt_02` and `asphalt_track` (referenced by `M_Road`,
+the Menu floor) and the engine content — everything the Menu map loads before a pack is mounted (`AWLBike`
+spawns on the Menu map and loads rider, bike and music by text path in `BeginPlay`; `AWLBike::LoadRiderLod`
+remembers a failed load for the session (`bTried`), and bike and music would fall back for good, so those
+folders must not be packs). Every other package goes to
+one of 14 packs, chunk id = position in `PACKS` in `Scripts/content_package.py` (do not reorder, only append):
+`Nature` (PolyHaven without the two asphalt folders, Palms, Pine_Imposter_Pack, German_Forest, Fab), `Roads`
+(SM_Roads_05, SM_Concrete_07, AmbientCG), `Props` (People, Vehicles, Quaternius, Sketchfab), `Audio` (Ambience)
+and one per built-in world: City, Coast, Desert, Ice, Jungle, Station (Space, SpaceKit), Villages (Villages,
+Sella houses); Alps, Neon and Stelvio are the map only. An asset in no list stays in Core; an asset a world
+uses in a shared folder (moon rocks in PolyHaven, for example) stays in the shared pack.
+Since 130.6 only the base installation is required: the four shared packs plus City and Jungle. The other
+eight world packs are marked `"optional": true` in `PACKS` in `Scripts/content_package.py` and in the index
+and `pack.json`; the gate skips them until they are installed, and the world page downloads them on demand
+(`WLWorlds::NeedsPackDownload` in `WLWorlds.h`: packaged Mac and Windows builds only (Windows since 130.7),
+`bOptionalPack && !bPackMounted`; editor builds carry all ten worlds and never report it). `AWLHud::OpenWorld` (also F1–F9) refuses an
+optional world without its pack with "{0}: im Weltmenü laden".
+`package_mac.sh` runs `content_package.py lists` before the cook (scans the loose `Content/` tree, checks that
+no package is listed twice and that every `MapsToCook` map except `Menu` is in a pack), copies each non-zero
+chunk pak set with `content_package.py dist <version> <staging> Dist/Content` to
+`Dist/Content/<Id>/<version>/pakchunk<N>-Mac.{pak,ucas,utoc}` plus a `pack.json` and writes `index.json`
+(130.7: `windows.ps1 package` does the same on Windows — `dist` reads the platform token `Windows` from the
+staging tree's `pakchunk0-<Platform>.pak` and writes `Dist\Content\windows\`, which is uploaded as
+`content/windows/` on `https://wattlands.fun`; cooked pak sets differ per platform, so the two sets never share
+a folder; only chunk 0 stays in `Dist\Windows` and the installer)
+(`{"packs": [...]}`, one entry per pack in pack order with the newest version, `id`, `version`, `baseRelease`,
+`optional` (only on the eight optional world packs, 130.6) and `files` with `name`, `size`, `sha256`), then
+deletes `pakchunk1..N` from `Dist/Mac/Wattlands.app` so the app boots to the loading screen without any pack.
+The version is a counter: `dist` bumps it only when a file's bytes change and otherwise reuses the folder
+(and refuses a newest version whose files are missing; when only the metadata changed, e.g. the optional
+flag, it rewrites `pack.json` in place); a pack version never changes its content. Published packs are
+uploaded from `Dist/Content/` as `content/` on
+`https://wattlands.fun` (pak sets first, `index.json` last, keep older versions for clients with an old cached
+index), just like `Dist/Worlds/` goes to `worlds/`. The 1.5 base measures (MiB as `du -h` or the gate log prints
+them, MB in brackets decimal): app 759 MiB [~800 MB], chunk 0 `pakchunk0-Mac.ucas` 226 MiB, DMG 350 MiB [367 MB]
+(1.4: 2.15 GiB / 2.31 GB), `Dist/Content` 14 packs 1908 MiB [2001 MB], per pack in MB decimal: Nature 1432,
+Props 124, Coast 90, Desert 74, Audio 66, Villages 53, Stelvio 31, Jungle 26, City 24, Ice 23, Alps 20,
+Roads 18, Station 16, Neon 6. Of that the base installation (required: Nature, Roads, Props, Audio, City,
+Jungle) is 1690 MB [1611 MiB] and the optional world packs 311 MB [296 MiB] (130.6). The
+runtime `AssetRegistry.bin` of chunk 0 lists the packages of all chunks, so the packs need no registry merge.
+**Content gate in the game** (`UWLContentStore`, `WLContentStore.h/.cpp`; `AWLHud::TickContentGate`): the app
+starts on `Menu` (chunk 0); at GameInstance start the store reads the cached index
+`Saved/Content/index-<ProjectVersion>.json`, mounts the newest installed version of each installed pack
+(`Saved/Content/<Id>/<version>/`, `FCoreDelegates::MountPak`) and prunes older ones after an update. The gate
+runs only in a packaged Mac or Windows build with `[Wattlands.Content] bContentPacks=True` in
+`Config/DefaultGame.ini` (130.4; Windows since 130.7: `GateEnabled()` is `PLATFORM_MAC || PLATFORM_WINDOWS`,
+only an explicit `-wlcontentgate` forces the gate in the editor); `-wlcontentgate`
+and `-wlnocontentgate` override it for tests (in the editor only with the flag and `-UsePaks`). While it is
+active the HUD draws its loading panel over the Menu map and swallows input: it fetches
+`https://wattlands.fun/content/index.json` on the Mac and `https://wattlands.fun/content/windows/index.json` on
+Windows (`WLContentStore::ContentPath()`, 130.7; the pack files lie under the same folder), falls back to the
+cached index when the fetch fails, compares versions (a pack is installed when its newest `pack.json` has the
+offered version or a newer one), and downloads missing or newer packs one after another in index order into
+`Saved/Content/<Id>/<version>/` (`*.tmp`, size and `sha256` per file, `pack.json` last, then mount) with
+"x / y MB" on the panel. A failed pack does not block the others; Enter retries (and refetches the index when it
+came from the cache), Esc/M quits from the error screen. A start with complete packs and a cached index skips
+the gate at once and works offline; a newer index that arrives in that background fetch is cached, and the next
+start runs the gate and downloads only the changed packs (a pack replaced while it is mounted runs the new
+version from the start after that, and its old version is pruned then). Log: `WL content: …`. A new asset that
+the Menu map loads before the gate
+must stay in Core (unlisted) or be added to `DirectoriesToAlwaysCook` without a pack; changing a pack's bytes
+needs a new version, which `dist` gives it. The clean-profile run (130.5) is in `Saved/PacksProof/`.
+Since 130.6 the gate (`TickContentGate`) and `MissingBytes` take only packs with
+`WLContentStore::AutoDownload(Offer, Installed)`: required packs always, optional ones only when installed
+(then a newer offer is an update in the gate). An optional world without its pack is downloaded in the world
+page: the row shows the pack size or "nicht erreichbar", the stage pill says "Enter: laden" / "Lädt … x %"
+/ "Enter: erneut laden" / "nicht erreichbar", Enter runs `UWLContentStore::Download(<Map>)`; the store mounts
+the finished pack at once so the world loads in the same session. Proof: `Saved/PacksProof/` (130.6 files).
+
+**Size of the base** (69.8): a GitHub release file may have at most 2 GiB; since 1.5 the DMG holds only the app
+(350 MiB), the 2 GB of assets are content packs on the website, so the limit only concerns the app and a GitHub
+release can carry it. `Scripts/share_textures.py` (a stage of
 `build_all.sh` after the last import, run it by hand after a single import) points the material instances of
 `/Game/Fab`, `/Game/PolyHaven` and `/Game/Palms` at one copy of every texture that several models bring along, compared by source
 pixels and settings, and keeps Fab models at 2K. The copies stay in `Content/`, but nothing references them, so they are not
 cooked. The engine plugin `NNEDenoiser` (103 MB, only for the path tracer) is off in `Wattlands.uproject`. Since 120.2 the Alps use about 17 houses, small props and the backdrop
-of `/Game/Sella/Houses`, so these are part of the base; measure at the next cook. What is large in
-a base shows `UnrealPak -ListContainer=<…>/Wattlands-Mac.utoc -csv=<file>`.
+of `/Game/Sella/Houses`; since 130.4 they are in the `Villages` pack, not in the app. What is large in a
+chunk or pack shows `UnrealPak -ListContainer=<…>/pakchunk<N>-Mac.utoc -csv=<file>` (in `Releases/<ver>/Mac/` or
+`Dist/Content/<Id>/<version>/`).
 
 **Packing a download world** (69.3, `Docs/konzept-welt-download.md`):
 
@@ -1606,11 +1782,13 @@ Assets loaded by path (materials, figures) and the worlds are listed in `Config/
 cooker cooks only the default map or leaves out files that no asset references directly.
 
 **Windows.** `Scripts/windows.ps1 check` (build without warnings, selftests, automation tests) and
-`Scripts/windows.ps1 package` (game, cook, staging, `Dist/Windows` including
-`Dist/wattlands-<version>-win64.zip`) are the counterpart to `check.sh` and `package_mac.sh`. The
-instructions with archive, engine and Visual Studio prerequisites, content layout and the limits (Bluetooth
-is still in the Mac branch, trainer via `trainer_bridge.py`) are in `Docs/aufbau-windows.md`; they are
-checked against the code but not yet played through on a Windows machine.
+`Scripts/windows.ps1 package` (game, chunked cook as in `package_mac.sh`, staging, content packs to
+`Dist\Content\windows` for `https://wattlands.fun/content/windows/`, `Dist/Windows` with chunk 0 only and
+the installer `Dist/wattlands-<version>-win64-setup.exe`, `Scripts/windows_installer.iss`, Inno Setup) are the counterpart to `check.sh` and `package_mac.sh` (content packs on
+Windows since 130.7; `make release` runs the whole package in one command). The
+instructions with archive, engine and Visual Studio prerequisites, content layout and the limits (native
+Bluetooth not yet tried with a real device, `trainer_bridge.py` as fallback) are in `Docs/aufbau-windows.md`; the
+first package was built with them on 29.12.2026, published as an installer on 30.12.2026 after a short test by the user.
 
 ## Troubleshooting
 
@@ -2071,6 +2249,7 @@ the other worlds, `scatter_branches` scatters trees along the side paths too; th
 before, the path being dressed was only checked at its 10 m samples, and shrubs stood on the asphalt. The village loop climbed up to 24.9 %; since 103.2 `branch_max_grade_pct` 15 keeps all three rings at
 15 % at most. Between the villages (0.14–0.35 and 0.64–0.74) stands the same power pole line as in the Alpine valley (87.5). Since 87.7 three herds (cows, horses, donkeys, alpacas) graze in the fields at 0.05, 0.32 and 0.70 of the loop (`place_pastures()` as in the Alps). Lap 12.6 km with 74 m of climbing since the hill of 121.4. The tours "Dorfrunde and Mühlenrunde" (123 m of climbing) and "Mühlenrunde and
 Bergrunde" (117 m) visit two villages in a row, "Explore" (163 m) all three.
+The animation of the animals turns them upside down about their hooves; `place_pastures()` rolls them back by 180° (127.2).
 
 **Villages, card 121.** Three places with a style each, on the lap and on their ring: Lehmdorf (clay, lap 0.045–0.135, Dorfrunde),
 Oberried (Bavarian, 0.38–0.50, Mühlenrunde), Longshan (Chinese, 0.79–0.90, Bergrunde). The table `VILLAGE_SITES` in
@@ -2693,10 +2872,13 @@ Screenshot without clicking: `UnrealEditor Wattlands.uproject /Game/Maps/City -g
 | `-wlphotocam=x,y,z` | place the free photo camera at this world coordinate (cm, comma-separated; looks at the rider) |
 | `-wlphotoyaw=`, `-wlphotopitch=` | viewing direction of the placed photo camera (degrees; without a value: toward the rider) |
 | `-wlgesture=N` | show gesture 1–5 (thumbs up, wave, elbow, victory pose, point) permanently, for screenshots |
-| `-wlactivity=N` | keep activity 1 (drink) or 2 (shake out) running again and again, for screenshots and clips |
-| `-wlpose=N` | hold the hand position permanently, for screenshots: 1 brake hoods or base bar, 2 tops or aero, 3 drops (on the time trial bike 3 is clamped to aero, on flat bars it stays at the standard position) |
+| `-wlactivity=N` | keep activity 1 (drink), 2 (shake out) or 3 (wipe the face) running again and again, for screenshots and clips |
+| `-wlpose=N` | hold the hand position permanently, for screenshots: 1 brake hoods or base bar, 2 tops or aero, 3 drops (on the time trial bike 3 is clamped to aero, on flat bars it stays at the standard position); held on the aero bars the rider never stands up |
 | `-wlsteerdeg=8` | turn the handlebars by this angle in degrees and hold them there, negative to the left (phase 97.3, for close-ups of the grips at full lock; 0 = free) |
 | `-wlposedump` | at the screenshot, write the rider's joint positions (pelvis, spine, head, arms, hands, legs, feet) in cm in bike space into the log, plus `WL stop: …` — to compare a changed pose in numbers |
+| `-wlstopat=0.6` | hold the stop sequence there (0 riding, 1 foot on the road; 129.3), with `-wlwatts=0` |
+| `-wlbrake=1` | fingers on the brake levers (0 to 1; 129.3) |
+| `-wlholdat=0.4` | with `-wlpose`: hold the change from the default hold there (0 to 1; 129.3) |
 | `-wlcrank=135` | hold the crank at this angle in degrees (e.g. to photograph the lean) |
 | `-wlbody=female` | different rider figure for this run: `0`/`male` or `1`/`female` (for screenshots) |
 | `-wlhair=1` | player's hairstyle for this run: 0 short hair (profile default), 1 ponytail (for screenshots) |
@@ -2747,13 +2929,16 @@ Screenshot without clicking: `UnrealEditor Wattlands.uproject /Game/Maps/City -g
 | `-wlxp=1200` | set experience (is saved) |
 | `-wlworkout=sweet_spot_3x10.zwo` | ride a workout, `.zwo` or `.fit` (path relative to `Workouts/` or absolute) |
 | `-wlworkoutskip=620` | begin the workout at second 620 (for screenshots) |
-| `-wlbias=104` | start the workout with an adjusted base: ±10 % around the FTP, like the arrow keys in the game (for screenshots) |
+| `-wlbias=104` | start the workout with an adjusted base: 10–200 % of the FTP, like the arrow keys in the game (for screenshots) |
 | `-wlperf=60` | measurement line into the log every 60 s: `WL perf … fps`, game/render/RHI/GPU time, longest frame of the interval (`peak`, real time between two frames), number of frames over 100 ms (`hitches`), memory used by the game (memory image of the process, graphics memory included) and number of live objects — for long rides. Every frame over 100 ms additionally appears as `WL hitch … ms at … min` with the frame's thread times in the log |
 | `-wlftptest=1` / `=2` | start the ramp test or the 20-min test directly (for screenshots) |
 | `-wlserver=host[:port]` | connect to this relay (default port 47800); `https://host` turns on TLS for the HTTP side |
 | `-wltls` | HTTPS instead of HTTP for the relay's HTTP side (login, chat); UDP stays without TLS |
 | `-wlhttp=https://host` | replace the relay's HTTP address, e.g. behind a TLS proxy |
 | `-wlworldsource=<url>` | the store takes the worlds from this address instead of `https://wattlands.fun` (69.7), for a local relay `http://127.0.0.1:<port+1>` |
+| `-wlcontentsource=<url>` | the content pack store takes the packs from this address instead of `https://wattlands.fun` (130.2/130.3): `/content/index.json` and `/content/<Id>/<version>/<file>` (Windows since 130.7: `/content/windows/index.json` and `/content/windows/<Id>/<version>/<file>`); plain HTTP only for this machine |
+| `-wlworldpack=<Map>[:N]` | 130.6: on the world page (`-wlworlds` or `-wlmenusteps=worlds`), selects that built-in world and presses Enter N times (default 1), for the on-demand pack download test (starts the download when the pack is missing, loads the world when it is mounted; a later press waits until the pack is mounted, for the same-session load) |
+| `-wlcontentgate` / `-wlnocontentgate` | force the content gate on or off (130.3), overriding `[Wattlands.Content] bContentPacks=True` in `DefaultGame.ini`; the gate runs only in packaged Mac and Windows builds with that setting (Windows since 130.7), an editor run only with `-wlcontentgate` (and `-UsePaks` to mount) |
 | `-wlupdatesource=<url>` | the update check and the anonymous start ping ask this address instead of `https://wattlands.fun` (114.2); plain HTTP only for `127.0.0.1` and `localhost` (tests with a local server) |
 | `-wlworldtest=<Id>` | check a download world once (69.4): index from the source, download with `sha256`, mount, remove, then end of game; result as `WL store: test of <Id>: …` in the log; with `-wlworldkeep` the world stays installed (in the editor with `-UsePaks`, otherwise nothing is mounted) |
 | `-wltoken=<token>` | login token for this run (headless tests); uses it to fetch the slot key for the hello (98.6), not into the profile |
@@ -2943,7 +3128,7 @@ workouts are counted in `Profile.PlanDone`, not calendar days; an FTP test does 
 | `Source/Wattlands/WLHudWidget` | HUD as UMG, built in C++ (no widget blueprint): watts and W/kg as 3-s average, cadence, heart rate, level and XP, trainer difficulty, bike computer (speed, distance, elevation gain, gradient, time), elevation profile of the whole lap with position, gradient profile of the next 1 km along the route, segment timer with best time, watt points and badge row, power-up display, main and pause menu as well as settings with tab bar (in the garage tab the list on the left, the rider preview on the right), map of all paths (minimap, large next to the menu, world name above it; start as a green arrow in the start direction, finish as a checkered flag, on a loop the arrow directly in front of the flag, the own position as an arrow in the direction of travel, 98.10) with colored segments, workout panel, rider list of the next bots. Layout on a 1080p grid, the DPI curve scales it by the shorter screen side |
 | `Source/Wattlands/WLWorlds.h` | One list of all worlds: map name, German name (translated), lock level; shared by menu, map and HUD. Since 69.2 built-in plus installed worlds (`WLWorlds.cpp`): every installed world lies at `Saved/Worlds/<Id>/<version>/world.json`, the game checks the manifest (Id only ASCII letters/digits/`_` and no existing mount point such as `Game`, `Engine` or a plugin, map exactly `/<Id>/Maps/<Id>`, version from 1, accent 0–1, every field with its JSON type) and takes the newest version per Id; an Id that a built-in world already carries is ignored. Errors appear as `WL worlds: … skipped: …` in the log. Loading uses the full path (`MapPath`), the world image of a downloaded world comes from `/<Id>/WorldShot`. Since 69.4 only worlds that `UWLWorldStore` has mounted for the running base appear in the list |
 | `Source/Wattlands/WLWorldStore.h` | Download worlds (69.4): index from the website (`/worlds/index.json`, 69.7), download with `sha256` per file (the engine's OpenSSL) to `Saved/Worlds/<Id>/<version>/`, mounting the pak set under `/<Id>/`, removal; state per world (`Download`, `Installed`, `Update`, `NeedsUpdate` for a foreign `baseRelease` …). Pure logic in the namespace `WLWorldStore`, tests `Wattlands.WorldStore.*` |
-| `Source/Wattlands/WLUpdate.h` | Update check and anonymous start ping (114.2): version comparison (`IsNewer`, numbers not text), install-id check, parsing the answer of `api/start.php` / `api/version.json` (`https` URL required), URL building, platform name; tests `Wattlands.Update.*`. `AWLHud::FetchUpdate` asks once per program start (not with `-unattended`, so never in check runs or shots) `api/start.php?id=<install id>&ver=<ProjectVersion>&os=<mac\|win\|linux>`, with the display setting "Anonyme Statistik" off only `api/version.json`; the install id is a random UUID made on the first start and kept in the profile (`EnsureInstallId`). A newer version is kept process-wide in `WLUpdate::Result()` (so a HUD rebuilt after a level change shows it too) and puts the row "Neue Version {0} verfügbar — Download öffnen" at the top of the SYSTEM block of the mode page (Enter opens the DMG URL in the browser, `https` only) and a message; the source is checked with `WLNet::PasswordAllowed` (TLS, or plain HTTP to this machine); log lines `WL update: asking …`, `WL update: latest … (update available)`, `WL update: no answer (HTTP …)` |
+| `Source/Wattlands/WLUpdate.h` | Update check and anonymous start ping (114.2): version comparison (`IsNewer`, numbers not text), install-id check, parsing the answer of `api/start.php` / `api/version.json` (`https` URL required, field `win` on Windows and `mac` elsewhere; without `win` a Windows game shows no update), URL building, platform name; tests `Wattlands.Update.*`. `AWLHud::FetchUpdate` asks once per program start (not with `-unattended`, so never in check runs or shots) `api/start.php?id=<install id>&ver=<ProjectVersion>&os=<mac\|win\|linux>`, with the display setting "Anonyme Statistik" off only `api/version.json`; the install id is a random UUID made on the first start and kept in the profile (`EnsureInstallId`). A newer version is kept process-wide in `WLUpdate::Result()` (so a HUD rebuilt after a level change shows it too) and puts the row "Neue Version {0} verfügbar — Download öffnen" at the top of the SYSTEM block of the mode page (Enter opens the DMG or zip URL in the browser, `https` only) and a message; the source is checked with `WLNet::PasswordAllowed` (TLS, or plain HTTP to this machine); log lines `WL update: asking …`, `WL update: latest … (update available)`, `WL update: no answer (HTTP …)` |
 | `Source/Wattlands/WLDetail` | Detail level: scalability, vegetation density, automatic detection |
 | `Source/Wattlands/WLLife.h` | Liveliness (Low/Normal/High): factor for scatter layers, spectators, birds, animals and cars during world build |
 | `Source/Wattlands/WLWorkout` | Workout engine: segments, target values at a point in time, `.zwo` import and export, `.fit` import, heart rate control, library (`Files`), power and heart rate zones, change-tone detection, short form for the picker (duration, mean FTP fraction, blocks) |
@@ -2970,8 +3155,8 @@ workouts are counted in `Profile.PlanDone`, not calendar days; an FTP test does 
 | `Scripts/make_rocketbox_people.py` | Blender: fourteen Microsoft Rocketbox avatars (110.1, MIT, downloaded by the script) on the skeleton of the street figures, as `people_rb_*` and their textures `T_RB_*`; take precedence over all other sets |
 | `Scripts/people_mocap.py` | Blender: ten of the sixteen crowd loops from the library's motion capture clips (110.1), stored in `RawAssets/Rocketbox/mocap.npz` and used by `make_people_models.py` |
 | `Scripts/make_sketchfab_cars.py` | Blender: the nine Sketchfab vehicles (87.9, CC BY 4.0, zips by hand) as GLB with atlas slots and the atlas textures alongside; take precedence over the rgsdev set |
-| `Scripts/make_demo_video.sh` | Demo video to `Saved/Demo/wattlands-demo.mp4` (32 clips, 4:55 since 27.12.2026, underlaid with the menu music): an intro with title over the cliff road of the Scogliere on the Coast (route Scogliere, km 15.6, sweeping bay, turquoise sea, palm forest, descending toward Cala Bianca at 17 h; since 27.12.2026, before the Pordoi pass gate on the Sella Ronda from 20.12.2026 and the lido beach before that), the start sequence in five clips (devices with autoconnect, the bike on the smart trainer in the studio of the start map, the modes "Free ride" and workout one after another, four of the eleven worlds, four routes of the coast (since 19.12.2026; the island map shows more than the city) and the start points at the passes as marked examples), the five settings tabs (in the garage four frames change up to the aero racer and the jersey from red to black), all eleven worlds (since 117 to 125 at their new places; Ice with the glacier climb and the northern lights, the Desert also with its canyon), rain, a smooth transition through time of day, seasons and weather at the Stelvio (the top row names the respective weather), a fly-around, a ride from the drone to the rider, a close-up of face and hands, the director-camera run, a self-steered figure eight on the boulevard, the Passo Sella in a drone flight, a workout, a race against ten riders, the desert with the camel caravan in the first frame and an online ride, each clip with a subtitle, some clips with HUD, all at the highest detail level. Since 16.12.2026 the dynamic camera is the default: the clips with `-wlview=8` (director, race, desert) and those without their own camera command (rain) run with it, and each gets a different one of its seven settings as the first frame via `-wlviewphase`: director on the glider, race at the roadside, desert low from the side, rain in the front pull. All others keep their camera pan (intro, jungle, city, Alps, villages, online, Sella, pass, drone), their fixed view (workout, close-up, turn and the transformation at the back, where only the weather row runs along) or their view sequence (Stelvio), the fly-around and the menu clips their own run. In many clips the camera pans toward the rider (overview or drone → behind, close or front, the motion ends in the last frame). |
-| `Makefile` | Short names for the scripts: `make run [MAP=Sella]`, `make editor`, `make test [TESTS=…]` (`check.sh --fast`), `make py`, `make check [MAPS="…"]`, `make content [MAPS=…]`, `make release` (on the Mac `package_mac.sh`, on Windows `windows.ps1 package`; Unreal builds Win64 only on Windows), `make sourcearchive` (HEAD plus `Content/` as `Dist/wattlands-<version>-src.zip` for the Windows build, `Docs/aufbau-windows.md`), `make demovideo [CLIPS="…"]`, `make clean` (deletes build results only: `Binaries`, `Intermediate`, `DerivedDataCache`, `Saved/StagedBuilds`, `Saved/Cooked`, the packages in `Dist`; `Content/`, `RawAssets/` and the profile stay). `make` alone lists them. The engine is at `UE=…`, otherwise `UE_ROOT`, otherwise `/Users/Shared/Epic Games/UE_5.8` |
+| `Scripts/make_demo_video.sh` | Demo video to `Saved/Demo/wattlands-demo-v<version>-<lang>.mp4` (version from `ProjectVersion` in `Config/DefaultGame.ini`) (`DEMO_LANG=de` by default, `en` for English; the language selects the interface via `-wllang` and the captions, each language keeps its own `clip-<lang>-*.mp4`; 32 clips, 4:55 since 27.12.2026, underlaid with the menu music): an intro with title over the cliff road of the Scogliere on the Coast (route Scogliere, km 15.6, sweeping bay, turquoise sea, palm forest, descending toward Cala Bianca at 17 h; since 27.12.2026, before the Pordoi pass gate on the Sella Ronda from 20.12.2026 and the lido beach before that), the start sequence in five clips (devices with autoconnect, the bike on the smart trainer in the studio of the start map, the modes "Free ride" and workout one after another, four of the eleven worlds, four routes of the coast (since 19.12.2026; the island map shows more than the city) and the start points at the passes as marked examples), the five settings tabs (in the garage four frames change up to the aero racer and the jersey from red to black), all eleven worlds (since 117 to 125 at their new places; Ice with the glacier climb and the northern lights, the Desert also with its canyon), rain, a smooth transition through time of day, seasons and weather at the Stelvio (the top row names the respective weather), a fly-around, a ride from the drone to the rider, a close-up of face and hands, the director-camera run, a self-steered figure eight on the boulevard, the Passo Sella in a drone flight, a workout, a race against ten riders, the desert with the camel caravan in the first frame and an online ride, each clip with a subtitle, some clips with HUD, all at the highest detail level. Since 16.12.2026 the dynamic camera is the default: the clips with `-wlview=8` (director, race, desert) and those without their own camera command (rain) run with it, and each gets a different one of its seven settings as the first frame via `-wlviewphase`: director on the glider, race at the roadside, desert low from the side, rain in the front pull. All others keep their camera pan (intro, jungle, city, Alps, villages, online, Sella, pass, drone), their fixed view (workout, close-up, turn and the transformation at the back, where only the weather row runs along) or their view sequence (Stelvio), the fly-around and the menu clips their own run. In many clips the camera pans toward the rider (overview or drone → behind, close or front, the motion ends in the last frame). |
+| `Makefile` | Short names for the scripts: `make run [MAP=Sella]`, `make editor`, `make test [TESTS=…]` (`check.sh --fast`), `make py`, `make check [MAPS="…"]`, `make content [MAPS=…]`, `make release` (on the Mac `package_mac.sh`, on Windows `windows.ps1 package` incl. the content packs to `Dist\Content\windows`; Unreal builds Win64 only on Windows), `make sourcearchive` (HEAD plus `Content/` as `Dist/wattlands-<version>-src.zip` for the Windows build, `Docs/aufbau-windows.md`), `make demovideo [CLIPS="…"]`, `make clean` (deletes build results only: `Binaries`, `Intermediate`, `DerivedDataCache`, `Saved/StagedBuilds`, `Saved/Cooked`, the packages in `Dist`; `Content/`, `RawAssets/` and the profile stay). `make` alone lists them. The engine is at `UE=…`, otherwise `UE_ROOT`, otherwise `/Users/Shared/Epic Games/UE_5.9` |
 | `Scripts/package_mac.sh` | Build the Mac release: game, cook, staging, `Dist/Mac` with start script for the bridge, plus the DMG `Dist/wattlands-<version>-mac.dmg` (`--dmg-only` from an existing `Dist/Mac`) |
 | `Scripts/package_world.sh`, `Scripts/world_package.py` | Package a download world (69.3): plugin from the template, map into the plugin, DLC cook against a base release, pak set and `world.json` with `size`/`sha256` to `Dist/Worlds/<Id>/<version>/`; `world_package.py check-base` checks the base staging for `package_mac.sh` |
-| `Scripts/windows.ps1` | Windows counterpart to `check.sh` and `package_mac.sh`: `check` builds without warnings, runs the Python selftests and the automation tests, `package` cooks and stages the Win64 version to `Dist/Windows` including zip (instructions `Docs/aufbau-windows.md`) |
+| `Scripts/windows.ps1` | Windows counterpart to `check.sh` and `package_mac.sh`: `check` builds without warnings, runs the Python selftests and the automation tests, `package` builds, cooks chunked (content packs, 130.7), stages, writes the packs to `Dist\Content\windows` and the Core-only Win64 version to `Dist/Windows` including the installer (instructions `Docs/aufbau-windows.md`) |

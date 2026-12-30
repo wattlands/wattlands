@@ -15,7 +15,7 @@
       69.7: writes <out>/index.json, the list the game reads from https://wattlands.fun/worlds/: every version whose
       files are there with the size its world.json names. The folder goes to the website as it is.
   world_package.py check-base <staging dir> [<DefaultGame.ini>]
-      Base package (Scripts/package_mac.sh): every MapsToCook map is staged, no world plugin is.
+      Base package (Scripts/package_mac.sh): every MapsToCook map and runtime file is staged, no world plugin is.
   world_package.py --selftest
 """
 import hashlib
@@ -33,6 +33,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLATFORM = "Mac"
 PAK_SET = (".pak", ".ucas", ".utoc")
 PLUGINS_ANCHOR = '\t"Plugins": [\n'
+# 127.3: loose files the game reads at runtime (RuntimeDependencies in Wattlands.Build.cs)
+RUNTIME_FILES = ("Wattlands/Scripts/coast_network.json",)
 LOADED_ON, LOADED_OFF = '"ExplicitlyLoaded": true', '"ExplicitlyLoaded": false'
 
 
@@ -166,7 +168,8 @@ def write_index(out):
 def check_base(staging, ini):
     """Problems of a staged base: a map from MapsToCook or a folder from DirectoriesToAlwaysCook without a staged
     file (a cook against leftover release data packs only the difference and the app starts without worlds or
-    shared assets, 69.1/98.1), or a world plugin that went into the base (69.1: staging took Plugins/Worlds/**)."""
+    shared assets, 69.1/98.1), a missing file of RUNTIME_FILES, or a world plugin that went into the base (69.1:
+    staging took Plugins/Worlds/**)."""
     with open(ini, encoding="utf-8") as f:
         text = f.read()
     maps = re.findall(r'^\+MapsToCook=\(FilePath="/Game/(.+?)"\)', text, re.M)
@@ -187,6 +190,7 @@ def check_base(staging, ini):
                 if "Wattlands/Content/%s.umap" % m not in staged]
     problems += ["nothing staged from always-cooked folder Wattlands/Content/%s/" % d for d in folders
                  if not any(p.startswith("Wattlands/Content/%s/" % d) for p in staged)]
+    problems += ["runtime file not staged: " + p for p in RUNTIME_FILES if p not in staged]
     problems += ["world plugin in the base: " + p for p in worlds]
     return problems
 
@@ -290,10 +294,15 @@ def selftest():
         good = ("Engine/Content/Maps/Entry.umap\t1601-01-01T00:00:00.000Z\n"
                 "Wattlands/Content/Maps/Menu.umap\t1601-01-01T00:00:00.000Z\n"
                 "Wattlands/Content/Maps/Ice.umap\t1601-01-01T00:00:00.000Z\n"
-                "Wattlands/Content/Music/Intro.uasset\t1601-01-01T00:00:00.000Z\n")
+                "Wattlands/Content/Music/Intro.uasset\t1601-01-01T00:00:00.000Z\n"
+                "Wattlands/Scripts/coast_network.json\t1601-01-01T00:00:00.000Z\n")
         with open(ufs, "w", encoding="utf-8") as f:
             f.write(good)
         assert check_base(staging, ini) == []
+        # 127.3: the Coast's road network is missing
+        with open(ufs, "w", encoding="utf-8") as f:
+            f.write(good.replace("coast_network", "other"))
+        assert check_base(staging, ini) == ["runtime file not staged: Wattlands/Scripts/coast_network.json"]
         # a difference-only cook: every map, but the shared always-cooked folder is missing
         with open(ufs, "w", encoding="utf-8") as f:
             f.write(good.replace("Music/Intro", "MusicBox/Intro"))

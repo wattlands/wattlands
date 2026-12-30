@@ -7,16 +7,30 @@
 # 90.1: the worlds page is a stage with the world's photo and a film strip, so its clip walks four worlds.
 # 85.1: the director camera (-wlview=8) has a clip of its own, 89.1/89.2 a close-up of face and hands.
 # 91.4: the chalk on the climbs gets a clip, and 75.2 the vehicles and people on the Sella pass.
-#   ./Scripts/make_demo_video.sh             -> Saved/Demo/wattlands-demo.mp4 (1920x1080, 30 fps, menu music)
+#   ./Scripts/make_demo_video.sh             -> Saved/Demo/wattlands-demo-v<version>-de.mp4 (1920x1080, 30 fps, menu music)
+#   DEMO_LANG=en ./Scripts/make_demo_video.sh -> Saved/Demo/wattlands-demo-v<version>-en.mp4 (English captions and interface)
 #   CLIPS="City Jungle" ./Scripts/make_demo_video.sh   only these clips (names as in the table below)
+# The version comes from ProjectVersion in Config/DefaultGame.ini. The language selects the interface (-wllang)
+# and the captions; each language has its own clip files (clip-<lang>-<name>.mp4), so a run in one language neither
+# reuses nor overwrites the clips of the other. Render the two languages one after the other, never in parallel
+# (frames, backup and screenshots folder are shared).
 # Needs ffmpeg and a Python with Pillow (Homebrew; captions are PNG overlays, Homebrew's ffmpeg has no drawtext).
 # GameUserSettings.ini is backed up and restored, frames are deleted afterwards.
 setopt pipefail
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/Saved/Demo"
 SHOTS="$ROOT/Saved/Screenshots/MacEditor"
 INI="$ROOT/Saved/Config/MacEditor/GameUserSettings.ini"
+VIDEO_LANG="${DEMO_LANG:-de}"
+case "$VIDEO_LANG" in
+  de) LANG_NUM=0 ;;
+  en) LANG_NUM=1 ;;
+  *) print -P "%F{red}DEMO_LANG must be de or en (got '$VIDEO_LANG')%f"; exit 1 ;;
+esac
+VERSION=$(sed -n 's/^ProjectVersion=//p' "$ROOT/Config/DefaultGame.ini" | head -1)
+[[ -n "$VERSION" ]] || { print -P "%F{red}no ProjectVersion in Config/DefaultGame.ini%f"; exit 1; }
+FINAL="$OUT/wattlands-demo-v$VERSION-$VIDEO_LANG.mp4"
 FPS=30
 SECONDS_PER_CLIP=8   # what stays of each clip; the run itself is longer (start, streaming)
 INTRO_LEN=6          # 56.2: the intro, title over a ride without HUD
@@ -124,9 +138,53 @@ CLIP_TABLE=(
   "Drone|Station|0|Raumstation – über dem Planeten|-wlstartkm=8.2 -wlwatts=280 -wlcampan=7,1,${SECONDS_PER_CLIP}"
 )
 
+# English captions, same clip names as the table (the German ones stand in the table itself)
+typeset -A CAPTION_EN
+CAPTION_EN=(
+  Intro "Wattlands – Indoor cycling in virtual worlds"
+  Devices "Connect your hardware"
+  Mode "Choose how you want to ride"
+  Worlds "Choose one of 11 worlds"
+  Routes "The routes of the Coast"
+  Startpunkte "Start points at the passes"
+  Einstellungen "Settings – Profile, Garage, Trainer, Display, World & graphics"
+  Jungle "Jungle – under the canopy"
+  City "City – cars, buses, pedestrians"
+  Weather "Rain – wet asphalt, dark sky"
+  Workout "Workout – Sweet Spot in the Alps"
+  Race "Race against 10 riders"
+  Alps "Alps – mountain pass with alpine farms"
+  Villages "Villages – three towns, three building styles"
+  Orbit "Orbit – sunrise on the bridge"
+  Nahaufnahme "The rider – face and hands on the bars"
+  Online "Online – training with other riders"
+  Coast "Coast – lidos, palms and turquoise sea"
+  Sand "Isola dei Pini – sandy track through the palm forest"
+  Regie "Director camera – nine perspectives in rotation"
+  Wende "Free ride – steer and turn yourself"
+  Stelvio "Stelvio – hairpins to the summit"
+  Sella "Sella Ronda – Dolomites in the evening light"
+  Pass "Route based on real GPX files"
+  Wandel "Time of day, season, weather – in turn"
+  Ice "Ice world – climb to the glacier"
+  Polarlicht "Ice world – northern lights at night"
+  Canyon "Desert – through the canyon"
+  Desert "Desert – camel caravan"
+  Neon "Neon – the city where it is always night"
+  Station "Space Station – garden dome and reactors"
+  Drone "Space Station – above the planet"
+)
+if [[ $VIDEO_LANG == en ]]; then
+  for ROW in $CLIP_TABLE; do
+    NAME=${ROW%%|*}
+    [[ -n ${CAPTION_EN[$NAME]} ]] || { print -P "%F{red}no English caption for clip $NAME%f"; exit 1; }
+  done
+fi
+
 cp "$INI" "$OUT/GameUserSettings.backup.ini"
 # Ctrl-C during a clip would otherwise leave gigabytes of PNGs behind
 trap 'cp "$OUT/GameUserSettings.backup.ini" "$INI"; rm -rf "$OUT"/frames-*(N)
+  rm -f "$OUT/wattlands-demo-v$VERSION-$VIDEO_LANG-silent.mp4"
   [[ -n ${ONLINE:-} ]] && { kill $ONLINE 2>/dev/null; wait $ONLINE 2>/dev/null }' EXIT
 # The engine takes the window size from the ini over -ResX/-ResY
 sed -i '' -E -e 's/^(ResolutionSizeX|LastUserConfirmedResolutionSizeX|DesiredScreenWidth|LastUserConfirmedDesiredScreenWidth)=.*/\1=1920/' \
@@ -175,9 +233,14 @@ for ROW in $CLIP_TABLE; do
   [[ -n "$CLIPS" && " $CLIPS " != *" $NAME "* ]] && continue
   MATCHED=$(( MATCHED + 1 ))
   print -P "%B== $NAME%b"
+  # The interface and the captions follow DEMO_LANG; the rider name is data, not a translation
+  if [[ $VIDEO_LANG == en ]]; then
+    CAPTION=${CAPTION_EN[$NAME]}
+    FLAGS=${FLAGS//-wlrider=Du/-wlrider=You}
+  fi
   DIR="$OUT/frames-$NAME"; rm -rf "$DIR"; mkdir -p "$DIR"
   # A clip that fails below must not leave the previous run's file in the joined video
-  rm -f "$OUT/clip-$NAME.mp4"
+  rm -f "$OUT/clip-$VIDEO_LANG-$NAME.mp4"
   if [[ $HUD == 1 ]]; then
     CAPTURE=(-wlframes); PATTERN='ScreenShot*.png'   # UI included, written by WLHud
   else
@@ -207,10 +270,13 @@ for ROW in $CLIP_TABLE; do
   SHOT=$(( 10 + LEN ))
   # -wlxmas=0: the video is shown all year, the Santa hat of 22 to 31 December stays out.
   # The clip flags come first: FParse::Value takes the first occurrence, so a later -wlseason=1 would win
+  # -wltoken=demo: headless runs never ask the keychain for the account token (on a locked keychain or a freshly
+  # built editor macOS shows an access prompt and the run waits forever). The Online clip brings its own token
+  # in FLAGS, which comes first on the command line.
   CRASHED=0
   if ! "$UE/Engine/Binaries/Mac/UnrealEditor" "$ROOT/Wattlands.uproject" $(python3 -I "$ROOT/Scripts/world_path.py" map "$MAP") -game -DisablePython -RenderOffScreen \
     -windowed -ResX=1920 -ResY=1080 -ForceRes -benchmark -fps=$FPS $CAPTURE ${=FLAGS} \
-    -wldetail=4 -wlseason=1 -wlhour=12 -wlxmas=0 -wllang=0 -wlshot=$SHOT -wlnoble -wlhr=132 \
+    -wldetail=4 -wlseason=1 -wlhour=12 -wlxmas=0 -wllang=$LANG_NUM -wlshot=$SHOT -wlnoble -wlhr=132 -wltoken=demo \
     -nosound -nosplash -unattended -abslog="$OUT/game-$NAME.log" > /dev/null 2>&1; then
     # A crash that still wrote frames would pass the frame count below but stop the clip early
     print -P "%F{red}$NAME: UnrealEditor failed, skipped (see $OUT/game-$NAME.log)%f"
@@ -299,8 +365,8 @@ for ROW in $CLIP_TABLE; do
   FADE_OUT=$(LC_ALL=C printf '%.1f' $(( LEN - 0.4 )))
   ffmpeg -hide_banner -loglevel error -y -framerate $FPS -i "$DIR/f%04d.png" -i "$DIR/caption.png" \
     -filter_complex "[0][1]overlay,fade=t=in:st=0:d=0.4,fade=t=out:st=$FADE_OUT:d=0.4" \
-    -c:v libx264 -pix_fmt yuv420p -crf 20 "$OUT/clip-$NAME.mp4" \
-    || { print -P "%F{red}$NAME: ffmpeg failed%f"; FAILED+=($NAME); rm -f "$OUT/clip-$NAME.mp4" }
+    -c:v libx264 -pix_fmt yuv420p -crf 20 "$OUT/clip-$VIDEO_LANG-$NAME.mp4" \
+    || { print -P "%F{red}$NAME: ffmpeg failed%f"; FAILED+=($NAME); rm -f "$OUT/clip-$VIDEO_LANG-$NAME.mp4" }
   rm -rf "$DIR"
 done
 if (( MATCHED == 0 )); then
@@ -309,18 +375,19 @@ fi
 # The joined video always takes every clip present, in table order, so a CLIPS= run re-renders only its clips
 for ROW in $CLIP_TABLE; do
   NAME=${ROW%%|*}
-  [[ -f "$OUT/clip-$NAME.mp4" ]] && print "file 'clip-$NAME.mp4'" >> "$LIST"
+  [[ -f "$OUT/clip-$VIDEO_LANG-$NAME.mp4" ]] && print "file 'clip-$VIDEO_LANG-$NAME.mp4'" >> "$LIST"
 done
-ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i "$LIST" -c copy "$OUT/wattlands-demo-silent.mp4" || exit 1
+SILENT="$OUT/wattlands-demo-v$VERSION-$VIDEO_LANG-silent.mp4"
+ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i "$LIST" -c copy "$SILENT" || exit 1
 # 56.3: the game's menu music under the whole video, looped to its length, faded in over 1 s and out over 3 s
 MUSIC="$ROOT/Assets/Music/Wattlands_intro.m4a"
-DURATION=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$OUT/wattlands-demo-silent.mp4")
+DURATION=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SILENT")
 [[ -n $DURATION ]] || { print -P "%F{red}ffprobe could not read the joined video%f"; exit 1 }
 MUSIC_OUT=$(LC_ALL=C printf '%.2f' $(( DURATION - 3 )))
-ffmpeg -hide_banner -loglevel error -y -i "$OUT/wattlands-demo-silent.mp4" -stream_loop -1 -i "$MUSIC" \
+ffmpeg -hide_banner -loglevel error -y -i "$SILENT" -stream_loop -1 -i "$MUSIC" \
   -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -af "afade=t=in:d=1,afade=t=out:st=$MUSIC_OUT:d=3" \
-  -t "$DURATION" "$OUT/wattlands-demo.mp4" && print "  $OUT/wattlands-demo.mp4" || exit 1
-rm -f "$OUT/wattlands-demo-silent.mp4"
+  -t "$DURATION" "$FINAL" && print "  $FINAL" || exit 1
+rm -f "$SILENT"
 if (( ${#FAILED} )); then
   print -P "%F{red}missing from the video: $FAILED%f"; exit 1
 fi

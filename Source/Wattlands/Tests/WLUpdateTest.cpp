@@ -43,26 +43,33 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWLUpdateParseTest, "Wattlands.Update.Parse",
 
 bool FWLUpdateParseTest::RunTest(const FString& Parameters)
 {
+	const FString Mac = TEXT("mac");
 	WLUpdate::FInfo Info;
-	TestTrue(TEXT("the answer of start.php"), WLUpdate::Parse(InfoJson, Info));
+	TestTrue(TEXT("the answer of start.php"), WLUpdate::Parse(InfoJson, Info, Mac));
 	TestEqual(TEXT("version"), Info.Version, FString(TEXT("1.4")));
 	TestEqual(TEXT("url"), Info.Url, FString(TEXT("https://wattlands.fun/downloads/wattlands-1.4-mac.dmg")));
 
 	// The extra fields of start.php (ok, notes, error) do not disturb
 	TestTrue(TEXT("with ok and without notes"), WLUpdate::Parse(
-		TEXT("{\"ok\": true, \"version\": \"1.3\", \"mac\": \"https://wattlands.fun/downloads/wattlands-1.3-mac.dmg\"}"), Info));
+		TEXT("{\"ok\": true, \"version\": \"1.3\", \"mac\": \"https://wattlands.fun/downloads/wattlands-1.3-mac.dmg\"}"), Info, Mac));
 	TestFalse(TEXT("plain http is refused"), WLUpdate::Parse(
-		TEXT("{\"version\": \"1.4\", \"mac\": \"http://wattlands.fun/downloads/wattlands-1.4-mac.dmg\"}"), Info));
+		TEXT("{\"version\": \"1.4\", \"mac\": \"http://wattlands.fun/downloads/wattlands-1.4-mac.dmg\"}"), Info, Mac));
 	TestFalse(TEXT("other scheme is refused"), WLUpdate::Parse(
-		TEXT("{\"version\": \"1.4\", \"mac\": \"javascript:alert(1)\"}"), Info));
-	TestFalse(TEXT("no url"), WLUpdate::Parse(TEXT("{\"version\": \"1.4\"}"), Info));
-	TestFalse(TEXT("no version"), WLUpdate::Parse(TEXT("{\"mac\": \"https://wattlands.fun/x.dmg\"}"), Info));
+		TEXT("{\"version\": \"1.4\", \"mac\": \"javascript:alert(1)\"}"), Info, Mac));
+	TestFalse(TEXT("no url"), WLUpdate::Parse(TEXT("{\"version\": \"1.4\"}"), Info, Mac));
+	TestFalse(TEXT("no version"), WLUpdate::Parse(TEXT("{\"mac\": \"https://wattlands.fun/x.dmg\"}"), Info, Mac));
 	TestFalse(TEXT("version is no number"), WLUpdate::Parse(
-		TEXT("{\"version\": \"soon\", \"mac\": \"https://wattlands.fun/x.dmg\"}"), Info));
-	TestFalse(TEXT("number instead of text"), WLUpdate::Parse(TEXT("{\"version\": 1.4, \"mac\": \"https://wattlands.fun/x.dmg\"}"), Info));
-	TestFalse(TEXT("not json"), WLUpdate::Parse(TEXT("<html>not found</html>"), Info));
-	TestFalse(TEXT("empty"), WLUpdate::Parse(FString(), Info));
+		TEXT("{\"version\": \"soon\", \"mac\": \"https://wattlands.fun/x.dmg\"}"), Info, Mac));
+	TestFalse(TEXT("number instead of text"), WLUpdate::Parse(TEXT("{\"version\": 1.4, \"mac\": \"https://wattlands.fun/x.dmg\"}"), Info, Mac));
+	TestFalse(TEXT("not json"), WLUpdate::Parse(TEXT("<html>not found</html>"), Info, Mac));
+	TestFalse(TEXT("empty"), WLUpdate::Parse(FString(), Info, Mac));
 	TestTrue(TEXT("failed parse clears the answer"), Info.Version.IsEmpty() && Info.Url.IsEmpty());
+
+	// Windows takes its own field and never the DMG
+	TestFalse(TEXT("no Windows package yet"), WLUpdate::Parse(InfoJson, Info, TEXT("win")));
+	TestTrue(TEXT("Windows package"), WLUpdate::Parse(TEXT("{\"version\": \"1.5\", \"mac\": \"https://wattlands.fun/x.dmg\", ")
+		TEXT("\"win\": \"https://wattlands.fun/downloads/wattlands-1.5-win64-setup.exe\"}"), Info, TEXT("win")));
+	TestEqual(TEXT("Windows url"), Info.Url, FString(TEXT("https://wattlands.fun/downloads/wattlands-1.5-win64-setup.exe")));
 
 	// The result of the check is process-wide and starts out without an update
 	TestFalse(TEXT("no update remembered yet"), WLUpdate::Result().bNewer);

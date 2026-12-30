@@ -2,7 +2,7 @@
 
 *English: [README.md](README.md)*
 
-Indoor-Radsimulator in Unreal Engine 5.8 (C++, ohne Blueprints), zuerst für macOS. Gefahren wird auf elf
+Indoor-Radsimulator in Unreal Engine 5.9 (C++, ohne Blueprints), zuerst für macOS. Gefahren wird auf elf
 erzeugten Welten — Dschungel, Großstadt, Alpen, Mittelmeerküste, Wüste, Eis, Neon, Raumstation, Dörfer,
 Stelvio und Sella Ronda (eine Welt zum Herunterladen) — mit echter Landscape, Lumen-Licht und CC0-Modellen und -Texturen von Poly Haven und
 ambientCG. Die Leistung kommt von der Tastatur oder einem Smart Trainer (Bluetooth FTMS oder ANT+).
@@ -22,7 +22,7 @@ Handbuch [Docs/handbuch/benutzer.html](Docs/handbuch/benutzer.html) (deutsch und
 
 ## Voraussetzungen
 
-- Unreal Engine 5.8 aus dem Epic Games Launcher unter `/Users/Shared/Epic Games/UE_5.8`
+- Unreal Engine 5.9 aus dem Epic Games Launcher unter `/Users/Shared/Epic Games/UE_5.9`
   (anderer Pfad: Umgebungsvariable `UE_ROOT`)
 - Xcode mit Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`
 - Blender (für Fahrer, Räder, Figuren und Fahrzeuge; ohne Blender fehlen Fahrer und Verkehr, die Räder bleiben einfache Formen)
@@ -48,14 +48,14 @@ weiter und nennt die Schritte: im Browser
 Nach Änderungen nur am C++-Code reicht der Build (Editor vorher schließen):
 
 ```sh
-"/Users/Shared/Epic Games/UE_5.8/Engine/Build/BatchFiles/Mac/Build.sh" \
+"/Users/Shared/Epic Games/UE_5.9/Engine/Build/BatchFiles/Mac/Build.sh" \
   WattlandsEditor Mac Development -project="$PWD/Wattlands.uproject"
 ```
 
 Spielen: `Wattlands.uproject` öffnen und im Editor auf **Play** klicken, oder ohne Editor:
 
 ```sh
-"/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor" "$PWD/Wattlands.uproject" \
+"/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor" "$PWD/Wattlands.uproject" \
   /Game/Maps/City -game -DisablePython -windowed -ResX=1600 -ResY=900
 ```
 
@@ -77,7 +77,7 @@ Gruppenfahrt), Welt und Strecke. Beim ersten Start misst es CPU und GPU und wäh
 
 | Taste | Funktion |
 |---|---|
-| Pfeil hoch / runter | Leistung (Watt); im Workout mit Trainer: verschiebt die FTP-Basis um ±1 % (bis ±10 %) |
+| Pfeil hoch / runter | Leistung (Watt); im Workout mit Trainer: verschiebt die FTP-Basis um ±1 % (10–200 %) |
 | Pfeil links / rechts | Spur wechseln; vor einer Abzweigung den Weg wählen; mit „Lenken: Selbst“ (Pausemenü) drehen sie den Lenker |
 | Bild auf / ab | virtueller Gang 1–12 (mit Trainer) |
 | Shift (halten) | bremsen |
@@ -127,6 +127,19 @@ Scripts/.venv/bin/pip install openant && Scripts/.venv/bin/python Scripts/ant_br
 `Dist/wattlands-<Version>-mac.dmg`: `Wattlands.app` auf `Programme` ziehen. Er enthält die App, den
 `/Applications`-Link, `CREDITS.md` und `NOTICES.txt`; Startskript und Python-Brücke bleiben für die
 Entwicklung in `Dist/Mac`. Jeder Lauf hängt das Image ein und prüft App, Link, Version und Signatur.
+
+Seit 1.5 ist der Installer klein (~350 MB statt 2,3 GB; die installierte App belegt ~760 MB, weil Engine
+und kompiliertes Spiel darin stecken) und bringt nur das Menü mit; die eingebauten Welten und die
+gemeinsamen Assets reisen als 14 Content-Packs in `Dist/Content` (~2 GB). Der erste Start lädt die
+Basisinstallation von `https://wattlands.fun/content/` mit Fortschrittsanzeige auf dem Ladebildschirm
+(gemeinsame Assets sowie Dschungel und Großstadt, 6 Packs, ~1,7 GB) und braucht einmalig Internet; danach
+funktionieren Starts offline, und ein kleineres App-Update lädt nur Packs, deren Inhalt sich geändert hat.
+Die übrigen acht Welten (Alpen, Küste, Wüste, Eis, Neon, Raumstation, Dörfer, Stelvio, zusammen ~310 MB)
+lädst du bei Bedarf auf der Weltenseite nach: Welt wählen, Enter drücken, das Spiel installiert das Paket
+und hängt es ein. Die Packs liegen im Sandbox-Container (`Saved/Content` unter
+`~/Library/Containers/de.wattlands.Wattlands/Data/Library/Application Support/Epic/Wattlands/`). Zum
+Veröffentlichen `Dist/Content/` als `content/` neben `worlds/` auf die Webseite hochladen: zuerst die
+Pak-Sätze, zuletzt `index.json`.
 
 Die App ist ad hoc signiert und nicht notarisiert: beim ersten Start die Warnung schließen, dann Systemeinstellungen → „Datenschutz und Sicherheit“ → „Dennoch öffnen“. Sie läuft in der
 Sandbox; Profil, Fahrten und Logs liegen unter

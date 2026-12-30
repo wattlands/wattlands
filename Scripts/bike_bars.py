@@ -31,6 +31,10 @@ TOPS_X = 0.075  # the tops start here: the tape start of the round bar, clear of
 TT_R, TT_TAPE_X = 0.0115, 0.172  # time trial base bar
 TT_BRAKE = (0.0018, 0.024)  # bar-end brake body: radius over the bar, length past the bar end
 EXT_X, EXT_R = 0.095, 0.011  # aero extension: centre line off the middle, radius
+# 128.3: the arm pad, from the stem end: where the elbow rests (forward, height of its top), its reach behind and ahead of
+# that point and its rise forwards along the forearm. The pads lay 7 cm ahead of the bar and the extensions reached 37 cm
+# past it, so the arms were nearly straight; now the elbow is under the shoulder
+PAD_AT, PAD_SPAN, PAD_RISE = (-0.060, 0.003), (-0.040, 0.085), 0.30
 SHIFTER = (0.0118, 0.026)  # shifter at the extension tip: radius, length past the tip
 SHIFTER_DOME, SHIFTER_BACK = 0.004, 0.004  # 97.7: the dome on the shifter's end; how far it reaches back into the extension
 # 97.5: the shift paddle leaves the shifter this far past the extension tip (bike_cockpit.py). 97.6: at the shifter's
@@ -175,11 +179,11 @@ def tt_ctrl(stem_end, W, sweep):
 
 
 def ext_ctrl(stem_end):
-    """Aero extension with its ski bend; the shifter sits at the tip."""
+    """Aero extension with its ski bend; the shifter sits at the tip. Its rear runs inside the arm pad's thickness."""
     z0, yb = stem_end[1], stem_end[0] + 0.004
     x = EXT_X
-    return [(x, yb - 0.008, z0 + 0.010), (x, yb + 0.10, z0 + 0.014), (x, yb + 0.24, z0 + 0.022),
-            (x, yb + 0.31, z0 + 0.034), (x, yb + 0.348, z0 + 0.062), (x, yb + 0.366, z0 + 0.102)]
+    return [(x, yb - 0.090, z0 - 0.024), (x, yb, z0 + 0.003), (x, yb + 0.100, z0 + 0.040),
+            (x, yb + 0.172, z0 + 0.066), (x, yb + 0.210, z0 + 0.094), (x, yb + 0.228, z0 + 0.134)]
 
 
 def paddle_ctrl(tip, t):
@@ -372,7 +376,7 @@ def parts(bars, stem_end, W, sweep, aero=False):
         base.hi = base.length + TT_BRAKE[1]
         ext = _part(spline(ext_ctrl(stem_end), STEP), lambda s, q: circle(EXT_R if s <= ext.length else SHIFTER[0], N),
                     0.0, 0.0, lambda s: 2.0 * EXT_R)
-        ext.lo = _s_at(ext, lambda p: p[1] >= yb + 0.24)  # the ski bend, ahead of the arm pads
+        ext.lo = _s_at(ext, lambda p: p[1] >= yb + 0.12)  # the ski bend, ahead of the arm pads
         ext.hi = ext.length + SHIFTER[1]
         return {"aeroend": base, "aero": ext}
     bmx = bars == "riser"

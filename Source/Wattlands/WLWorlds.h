@@ -21,6 +21,9 @@ struct FWLWorld
 	bool bDownloadable = false;
 	int32 Version = 0;        // downloaded worlds: build number of the world, newer wins
 	FString BaseRelease;      // downloaded worlds: the base release the world was cooked against
+	// 130.6: built-in world outside the base installation: its map and own folders are an optional content pack
+	// (Jungle and City are in the base; the other eight download in the world page on demand)
+	bool bOptionalPack = false;
 };
 
 namespace WLWorlds
@@ -63,6 +66,20 @@ namespace WLWorlds
 
 	// Photo of the world for the menus: /Game/WorldShots/<Map> or, downloaded, /<Id>/WorldShot
 	FString ShotPath(const FWLWorld& World);
+
+	// 130.6: an optional built-in world whose pack is not mounted has to be downloaded before it can load. The
+	// editor runs on loose Content/, where every world is there (like WLContentStore::GateEnabled, packaged Mac
+	// and Windows builds only; Windows since 130.7).
+	inline bool NeedsPackDownload(const FWLWorld& World, bool bPackMounted)
+	{
+#if WITH_EDITOR
+		return false;
+#elif PLATFORM_MAC || PLATFORM_WINDOWS
+		return World.bOptionalPack && !bPackMounted;
+#else
+		return false;
+#endif
+	}
 }
 
 // Built-in worlds plus the downloaded ones UWLWorldStore mounted (69.4)

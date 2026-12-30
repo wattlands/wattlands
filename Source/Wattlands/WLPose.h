@@ -58,9 +58,9 @@ namespace WLPose
 	// ponytail: one offset for every bike and figure, judged by the lean it saves; per-bike if a cage needs more
 	const FVector DrinkShoulder(3.f, 0.f, -8.f);
 
-	// 38.10: the two local activities of concept 3.10. They stay off the wire: a relay rider never sends them
-	enum class EActivity : uint8 { None, Drink, Shake };
-	constexpr int32 ActivityCount = 2;
+	// 38.10: the local activities of concept 3.10, 129.5 with the wipe across the face. They stay off the wire: a relay rider never sends them
+	enum class EActivity : uint8 { None, Drink, Shake, Wipe };
+	constexpr int32 ActivityCount = 3;
 	// 38.10, 97.2: the drink's timetable, s: the hand goes to the cage (Reach), closes on the bottle (Grasp),
 	// lifts it to the mouth (Lift), drinks, and the same backwards (WLPose.cpp ActivityPose)
 	constexpr float ActivityReach = 0.8f;
@@ -82,6 +82,7 @@ namespace WLPose
 		FVector Along = FVector(0.f, 0.f, 1.f);
 		FVector In = FVector::ZeroVector;
 		bool bUsed = false;
+		FVector Palm = FVector::ZeroVector; // 129.2: where the palm goes; zero keeps its offset to the wrist from the bar
 	};
 
 	struct FActionPose
@@ -89,12 +90,20 @@ namespace WLPose
 		FActionArm Arm[2]; // left, right
 		EFingerPose Fingers = EFingerPose::Auto;
 		float Upright = 0.f; // 0..1 how far the torso rises towards upright
+		float HeadPitch = 0.f; // 129.2: rad, + = chin up
 	};
 
-	// The targets of one action from the seated right-hand grip; the left arm mirrors the right about the
-	// centre line for the two-armed victory. Time drives the wave.
+	struct FInput;
+	// The targets of one action from the right hand in the bike's default hold (PoseWrist 0); the left arm mirrors the
+	// right about the centre line for the two-armed victory. Time drives the wave. 129.2: Shoulder is the right one of the
+	// rider sitting up (VictoryShoulder) and Arm the arm's length: the victory stretches the arms from there
 	FActionPose ActionPose(EAction Action, const FVector& RightHand, const FVector& RightAlong,
-		const FVector& RightIn, float Time);
+		const FVector& RightIn, float Time, const FVector& Shoulder = FVector(12.f, 18.f, 145.f), float Arm = 55.f);
+	// 129.2: puts the action's arms, fingers, torso and head on a riding pose, Weight 0 (the bar) to 1. AWLBike and the
+	// tests both call it; two actions cross-fade as Blend(applied old, applied new)
+	void ApplyAction(FInput& In, const FActionPose& Action, float Weight);
+	constexpr float VictoryPitchDeg = -4.f; // the winner's torso: upright, the chest open
+	FVector VictoryShoulder(const FRig& Rig, const FInput& Riding, TArray<FTransform>& Local, TArray<FTransform>& Bike);
 
 	// 38.10: what a drink or a shake needs from the ride: where each hand and shoulder is, the bottle in its
 	// cage and the mouth the bottle goes to
@@ -131,14 +140,17 @@ namespace WLPose
 	float ActivityLean(EActivity Activity, float Time, float Duration);
 	// 97.2: how far the head tilts at Time (rad, + = chin up): a glance down at the cage, back while drinking
 	float ActivityHead(EActivity Activity, float Time, float Duration);
-	// 38.10: may an activity start by itself (concept 3.10): seated, rolling, not aero, tucked or stopped,
-	// not sprinting, not on the last kilometre of a race
-	inline bool ActivityAllowed(bool bSeated, bool bAero, bool bTuck, bool bStop, float SpeedKmh,
+	// 38.10: may an activity start by itself (concept 3.10): seated, rolling, not tucked or stopped, not on the last
+	// kilometre of a race. 129.2: from 6 km/h, so a rider also drinks on a long climb; not above 45, not leaning into a
+	// bend and not above 1.2 times threshold. Aero does not count any more: the hands go to the free-hand hold first
+	inline bool ActivityAllowed(bool bSeated, bool bTuck, bool bStop, float SpeedKmh, float LeanDeg,
 		float Watts, float FtpW, bool bRace, float RaceRemainingM)
 	{
-		return bSeated && !bAero && !bTuck && !bStop && SpeedKmh >= 15.f
-			&& Watts < 1.6f * FMath::Max(FtpW, 1.f) && !(bRace && RaceRemainingM < 1000.f);
+		return bSeated && !bTuck && !bStop && SpeedKmh >= 6.f && SpeedKmh <= 45.f && FMath::Abs(LeanDeg) < 5.f
+			&& Watts < 1.2f * FMath::Max(FtpW, 1.f) && !(bRace && RaceRemainingM < 1000.f);
 	}
+	// 129.2: the hold for riding with one hand: the tops beside the stem, the base bar, the flat bar's only one
+	inline int32 FreeHandPose(WLBikeContacts::EGripPose Kind) { return Kind == WLBikeContacts::EGripPose::Hood ? 1 : 0; }
 	// 97.2: the palm's normal on a bottle along Axis: pointing left into it (the right hand), -Y without its part
 	// along the axis. In the cage (Level 0) it is turned about the axis DrinkGripTilt downwards, the palm on the
 	// bottle's upper right face, so the fingers wrap over the bottle instead of down into the down tube; it
@@ -255,6 +267,10 @@ namespace WLPose
 		// (spine_04 for the top third, spine_03 for the rest). The back is skinned to those same bones, so the
 		// tail keeps the distance to the jersey that it has in the reference pose, however far the torso leans
 		FTransform PonytailCarry[2] = { FTransform::Identity, FTransform::Identity };
+		// 129.4: the helper bones at hip, knee and shoulder (make_rider_model.py add_helpers), optional. Each turns by half
+		// of what its bone does, so a joint that bends far keeps its thickness
+		struct FHalf { int32 Bone = INDEX_NONE; int32 Of = INDEX_NONE; };
+		TArray<FHalf> Halves;
 		float TorsoAt[TorsoSteps] = {}; // 38.4: torso angle (TorsoDeg) at each step of pitch
 		bool bValid = false;
 
@@ -283,9 +299,14 @@ namespace WLPose
 		float TorsoPitch = 0.f; // rad forward from upright, spread over pelvis and spine; head looks forward again
 		float TorsoRoll = 0.f;  // rad sideways, spread the same way
 		float HeadPitch = 0.f;  // 97.2: rad, + = chin up, on top of the counter-turn; split over neck and head
+		float HeadYaw = 0.f;    // 129.2: rad, + = to the right, split the same way
+		float HeadRoll = 0.f;   // 129.2: rad, the sign of TorsoRoll: positive tips the head to the left
 		float ShoulderDrop = 0.f; // 97.2: 0..1 of DrinkShoulder (turns clavicle_r)
 		FVector Hand[2] = {}, ArmPole[2] = {};   // left, right
 		FVector Ankle[2] = {}, KneePole[2] = {}, Ball[2] = {};
+		// 128.1: a planted foot takes this rotation (bike space): aiming ankle to ball leaves the roll of the sole open
+		FQuat FootRot[2] = { FQuat::Identity, FQuat::Identity };
+		float FootFlat[2] = {}; // how far it does
 		// 38.5: the grip frame under each palm: the grip point itself, where the knuckles point and the palm
 		// normal (the fingers curl towards it). The frame stays while the hand gestures (WLBike.cpp).
 		FVector Grip[2] = {}, GripAlong[2] = {}, GripIn[2] = {};
@@ -294,7 +315,8 @@ namespace WLPose
 		EFingerPose Fingers[2] = { EFingerPose::Auto, EFingerPose::Auto }; // 38.9: an action's own finger pose
 		// 97.3 review: the hold's finger angles in degrees (finger thumb to little, joint), its row plus the bar's
 		// FGrip::WrapDeg. Numbers, not the hold's kind, so Blend glides them from one hold to the next
-		float GripCurl[5][3] = {};
+		// 129.3: per hand, as the two change their hold one after the other
+		float GripCurl[2][5][3] = {};
 		// 97.7: 1 aims the thumb behind the time trial extension's steep end, under the shifter, instead of over
 		// the bar's top (Solve); a number so Blend glides it, like GripCurl
 		float ThumbRound[2] = {};
@@ -320,47 +342,121 @@ namespace WLPose
 	struct FGestureClock
 	{
 		static constexpr float Fade = 0.8f; // s; the victory hand travels 104 cm, under 3 cm per 60 Hz frame
+		static constexpr float VictoryFade = 1.2f; // 129.2: stretched arms travel further
+		static constexpr float CrossSeconds = 1.f; // 129.2: from one gesture into the next
 		float Time = 0.f; // s since the start, drives the wave
 		float Left = 0.f; // s until it is retracted
+		float FadeTime = Fade;
 
-		// A gesture runs 3 s; one that replaces another skips the fade-in
-		void Start(bool bReplaces) { Time = bReplaces ? Fade : 0.f; Left = 3.f; }
-		// A relay rider holds it while the relay shows one (a second of slack, the next frame tops it up),
+		// A gesture runs 3 s, the victory 3.8; one that replaces another skips the fade-in (AWLBike cross-fades the two)
+		void Start(bool bReplaces, bool bVictory = false)
+		{
+			FadeTime = bVictory ? VictoryFade : Fade;
+			Time = bReplaces ? FadeTime : 0.f;
+			Left = bVictory ? 3.8f : 3.f;
+		}
+		// A relay rider holds it while the relay shows one (a little longer than the fade, the next frame tops it up),
 		// then it fades out
-		void Follow(bool bShown) { Left = bShown ? FMath::Max(Left, 1.f) : FMath::Min(Left, Fade); }
+		void Follow(bool bShown) { Left = bShown ? FMath::Max(Left, FadeTime + 0.2f) : FMath::Min(Left, FadeTime); }
 		// False once it is over; bHold keeps it running (screenshots)
 		bool Tick(float Dt, bool bHold) { Time += Dt; Left = bHold ? 3.f : Left - Dt; return Left > 0.f; }
-		float Blend() const { return FMath::Min(FMath::Min(Time, Left) / Fade, 1.f); }
+		// 129.2: eased at both ends (half linear, half smooth: 1.25 times the mean speed at the peak)
+		float Blend() const { return Ease(FMath::Min(Time, Left) / FadeTime); }
+		static float Ease(float X) { X = FMath::Clamp(X, 0.f, 1.f); return 0.5f * X + 0.5f * X * X * (3.f - 2.f * X); }
+	};
+
+	// 129.2: a glance to the side now and then, sometimes back over the shoulder, on the rider's own seeded plan
+	struct FLookClock
+	{
+		float Left = 0.f;  // s until the next glance, or until this one is over
+		float YawDeg = 0.f; // where this glance goes, 0 between two
+		bool bSeeded = false;
+		FRandomStream Rng;
+
+		void Seed(int32 Seed) { Rng.Initialize(Seed); Left = Rng.FRandRange(4.f, 20.f); YawDeg = 0.f; bSeeded = true; }
+		// The yaw the head should turn to; the caller smooths it
+		float Tick(float DeltaSeconds, bool bAllowed)
+		{
+			if (!bAllowed)
+			{
+				YawDeg = 0.f;
+				return 0.f;
+			}
+			Left -= DeltaSeconds;
+			if (Left <= 0.f)
+			{
+				const bool bGlance = YawDeg == 0.f;
+				YawDeg = !bGlance ? 0.f : (Rng.FRand() < 0.5f ? -1.f : 1.f) * (Rng.FRand() < 0.25f ? 62.f : Rng.FRandRange(22.f, 42.f));
+				Left = bGlance ? Rng.FRandRange(0.8f, 1.6f) : Rng.FRandRange(10.f, 32.f);
+			}
+			return YawDeg;
+		}
+	};
+
+	// 129.5: who coasts for long gets out of the saddle for a few seconds and stretches the legs, by the rider's own plan
+	struct FStretchClock
+	{
+		float Wait = 40.f, Left = 40.f; // s of coasting on end until the next one, or until this one is over
+		bool bOn = false;
+
+		bool Tick(float DeltaSeconds, bool bCoasts, FRandomStream& Rng)
+		{
+			if (!bCoasts)
+			{
+				if (bOn || Left != Wait)
+				{
+					Left = Wait = Rng.FRandRange(40.f, 100.f); // pushing in between starts it over
+				}
+				return bOn = false;
+			}
+			Left -= DeltaSeconds;
+			if (Left <= 0.f)
+			{
+				bOn = !bOn;
+				Left = Wait = bOn ? Rng.FRandRange(3.f, 5.f) : Rng.FRandRange(40.f, 100.f);
+			}
+			return bOn;
+		}
 	};
 
 	// 38.6: the hand position over time (Docs/konzept-fahrer.md 3.8) as a small state machine, so the
 	// schedule can be ticked without an actor. Rule < 0 means no rule: the rider's habit decides. A change
-	// of target waits Dwell seconds, a manual choice (key L) holds ChoiceSeconds against everything
+	// of target waits Dwell seconds, a manual choice (key L) holds ChoiceSeconds against everything but bNow
 	struct FGripClock
 	{
 		static constexpr float DwellSeconds = 1.5f;
 		static constexpr float ChoiceSeconds = 180.f;
-		static constexpr float BlendSeconds = 0.5f;
+		static constexpr float BlendSeconds = 0.9f; // 129.3: one hand after the other (ChangeHold), 0.65 s each
 
 		int32 Pose = 0;    // what the rider holds now
 		int32 From = 0;    // the hold a change blends from
 		float Blend = 1.f; // 0 .. 1 progress of the change
+		bool bLeftFirst = false; // 129.3: which hand goes first; a change that turns round goes back the way it came
 		int32 Habit = 0;   // the rider's own hold, re-rolled every GripInterval seconds
 		float HabitLeft = 0.f;
 		float ChoiceLeft = 0.f; // seconds the key's choice still wins
 		float Dwell = 0.f;      // seconds the target has stayed different, for one and the same target
 		int32 DwellTarget = -1;
 		bool bSeeded = false;
+		// 129.3: a drink or the brakes borrow the hands; afterwards a hold the key had chosen comes back
+		bool bLent = false;
+		int32 LentFrom = 0;
+		float LentChoice = 0.f;
 		FRandomStream Rng;
 
 		void Seed(int32 Seed, int32 Count);
-		void Tick(float DeltaSeconds, int32 Rule, int32 Count);
-		void Choose(int32 Count); // the key: one hold further, held for ChoiceSeconds
+		void Lend(bool bNow); // each frame, before Tick
+		// bNow: the rule wins over the key's choice and without the dwell (the time trial bar before a stop). A third hold
+		// still waits until the hands have landed
+		void Tick(float DeltaSeconds, int32 Rule, int32 Count, bool bNow = false);
+		void GoTo(int32 Target);
+		float HabitSeconds(); // 129.2: how long the habit just drawn lasts
+		void Choose(int32 Count); // the key: one hold further, held for ChoiceSeconds; while the hands are lent it counts from then on
 	};
 
 	// 38.10: the random plan of the local activities (concept 3.10): a drink every 4-8 minutes for 6.5-9 s, a
-	// shake every 5-10 minutes for 3-4 s per arm, the second arm (if any) after a regrip (97.1). The rider's seed decides the times, so the plan is local and the
-	// relay never sees it
+	// shake every 5-10 minutes for 3-4 s per arm, the second arm (if any) after a regrip (97.1), and
+	// the glove across the face every 2.5-7 minutes. The rider's seed decides the times, so the plan is local and the relay never sees it
 	struct FActivityClock
 	{
 		static constexpr float DrinkMin = 6.5f, DrinkMax = 9.f;   // s; 97.2: 1.8-4.3 s of it at the mouth
@@ -376,17 +472,23 @@ namespace WLPose
 		float Duration = 0.f; // s the activity lasts
 		bool bShakeOther = false; // the second arm shakes after the first, 3-4 s of its own
 		float ShakeSwitch = 0.f;  // s, the middle of the regrip between the two arms
-		float DrinkLeft = 0.f, ShakeLeft = 0.f; // s until the next one by itself
+		static constexpr float WipeSeconds = 3.f, WipeEveryMin = 150.f, WipeEveryMax = 420.f; // 129.5: the glove across the face
+		float DrinkLeft = 0.f, ShakeLeft = 0.f, WipeLeft = 0.f; // s until the next one by itself
 		bool bSeeded = false;
 		FRandomStream Rng;
 
 		void Seed(int32 Seed);
 		// One frame: runs what is on, and starts a drink or a shake when its time has come and the ride
 		// allows it. A key start goes through Start
-		void Tick(float DeltaSeconds, bool bAllowed);
+		// 129.2: due and not yet bReady (the hands still go to the free-hand hold) waits
+		void Tick(float DeltaSeconds, bool bAllowed, bool bReady = true);
 		void Start(EActivity New);
 		bool Running() const { return Activity != EActivity::None; }
+		bool Due() const { return bSeeded && !Running() && (DrinkLeft <= 0.f || ShakeLeft <= 0.f || WipeLeft <= 0.f); }
 	};
+
+	// 129.5: the arms of a drink, a shake or a wipe on top of the riding pose
+	void ApplyActivity(FInput& In, const FActivityPose& Act);
 
 	// Writes the full local pose (OutLocal) and every bone in bike space (OutBike). An input that ends in
 	// NaN gives the reference pose and false.
@@ -418,7 +520,7 @@ namespace WLPose
 	// off screen — its legs froze while the cranks, set before, kept turning
 	float RecentTolerance(float DeltaSeconds);
 	// Seated on a bike (WLBikeContacts): sit bones on the saddle, torso at the bike's angle, hands at its grips,
-	// balls of the feet on the pedals beside the crank arms. The game adds tuck, standing and gestures.
+	// balls of the feet on the pedals beside the crank arms. Riding adds tuck, standing and stopping, the game gestures.
 	// SteerDeg turns the bar about its pivot (WLBikeContacts::SteerPivot), the grips turn with it.
 	// 38.6: Pose picks the hand position: 0 is the default (hoods, flat grip or base bar), 1..Bike.NumExtra
 	// the tops, drops or aero position in Bike.Extra.
@@ -434,16 +536,77 @@ namespace WLPose
 	// 38.6: halfway between two hand positions: the torso and both arms glide, so the hands do not jump
 	// from one grip to the next (AWLBike::UpdatePose). Alpha 0 is From, 1 is To
 	FInput Blend(const FInput& From, const FInput& To, float Alpha);
+	// 129.3: a change of hold: the first hand lifts off the bar in an arc with open fingers and closes on the new grip,
+	// the other follows a quarter of a second later; the body glides. Progress 0..1 is FGripClock::Blend
+	FInput ChangeHold(const FInput& From, const FInput& To, float Progress, bool bLeftFirst = false);
 	// 38.8: stopped, the rider stands astride the bike (Docs/konzept-fahrer.md, stop sequence): the pelvis
 	// forward off the saddle over the top tube, the stand foot beside the bottom bracket on the road, the
 	// other foot on the pedal. StandSide 0 is left, 1 right; the crank rolls from StopCrankAngle to
 	// WaitCrankAngle and the clipped foot follows it, so the pose reads the crank every frame
 	FInput Stopped(const FRig& Rig, const WLBikeContacts::FBike& Bike, int32 StandSide, float CrankAngle,
 		float SteerDeg = 0.f, int32 Pose = 0);
+	// 128.1: what the ride adds to a hold: how far the rider is up from the saddle, tucked, working and stopped
+	struct FPosture
+	{
+		float Stand = 0.f, Tuck = 0.f, Effort = 0.f, Stop = 0.f; // 0..1
+		float TorsoDeg = 0.f; // a bot's own posture streak
+		int32 StandSide = 0;  // the foot that goes down: 0 left, 1 right
+		// 129.2: life. Breath 0..1 is breathed in .. out, deeper with Effort; Shift -1..1 the weight on the saddle while
+		// coasting; the head turns as in FInput
+		float Breath = 0.f, Shift = 0.f, HeadYaw = 0.f, HeadRoll = 0.f;
+		float Brake = 0.f;      // 129.3: 0..1 index and middle finger on the brake lever
+		float PushBackCm = 0.f; // 129.3: setting off, the foot on the road stays behind while the bike rolls away
+	};
+	// 129.3: Stop is the progress of a sequence, not one blend: first the hips come off the saddle, then the foot leaves
+	// the pedal and goes out and down while the bike tips towards it. Setting off is the same backwards. AWLBike tips the
+	// bike by StopLeanPhase
+	inline float StopPhase(float Stop, float From, float To) { return FMath::SmoothStep(From, To, Stop); }
+	inline float StopLeanPhase(float Stop) { return StopPhase(Stop, 0.3f, 1.f); }
+	constexpr float StopReady = 0.25f; // so far with both feet on the pedals: a stop that is only expected waits here
+	// 129.3: what a rider makes of the way the bike slows down: fingers on the levers, the stop seen coming, foot down, and
+	// setting off again. AWLBike feeds it, the pose reads it
+	struct FStopClock
+	{
+		struct FRide
+		{
+			float SpeedMps = 0.f, LeanDeg = 0.f, GradePercent = 0.f;
+			bool bNoPush = false;   // no watts, no cadence
+			bool bBrakeKey = false;
+			bool bForBend = false;  // the speed limit of a bend does the braking
+			bool bRemote = false;   // the speed comes in steps from the relay
+			bool bPinned = false;   // -wlcrank holds the crank for a still
+		};
+		float Stop = 0.f;     // 0 riding ... 1 standing over the bike with a foot on the road
+		float Brake = 0.f;    // 0..1 the fingers on the levers
+		float TravelCm = 0.f; // rolled since the start while a foot is still off its pedal
+		float SlowingMps2 = 0.f, LastSpeedMps = 0.f;
+		bool bStopped = false, bAhead = false; // standing; the stop is about 1.3 s away
+
+		void Tick(float DeltaSeconds, const FRide& Ride, int32 StandSide, float& CrankAngle);
+		// The hold for who brakes or stands: where the levers are, -1 without. From the drops only a stop brings the hands up
+		int32 Hold(WLBikeContacts::EGripPose Kind, const FGripClock& Grip) const;
+	};
+	// 129.3: the ankle works through the turn: the heel drops as the leg pushes, the toes point down on the way up.
+	// Degrees the foot and the pedal tip toes down
+	inline float FootTiltDeg(float CrankAngle, int32 Side)
+	{
+		return 12.f * FMath::Cos(CrankAngle + Side * UE_PI - FMath::DegreesToRadians(200.f));
+	}
+	// 128.1: the whole riding pose of one hold, before gestures and activities. AWLBike and the contact test
+	// (Wattlands.Pose.Contact) both call it, so the test measures what the game shows
+	FInput Riding(const FRig& Rig, const WLBikeContacts::FBike& Bike, float CrankAngle, float SteerDeg, int32 Pose,
+		const FPosture& Posture);
 	// 38.8: the crank of the stop: the stand pedal at 6 o'clock, then a sixth of a turn forward (the pedalling
 	// direction) so the clipped pedal waits at 2 o'clock for the start
 	inline float StopCrankAngle(int32 StandSide) { return -UE_HALF_PI - StandSide * UE_PI; }
 	inline float WaitCrankAngle(int32 StandSide) { return StopCrankAngle(StandSide) - UE_PI / 3.f; }
+	// 129.2: where the cranks rest while the rider coasts: level, whichever foot is nearer the front, or in a bend with
+	// the inner pedal up (LeanDeg > 0 is a right bend)
+	inline float CoastCrankAngle(float CrankAngle, float LeanDeg, bool bBend)
+	{
+		return bBend ? (LeanDeg > 0.f ? -UE_HALF_PI : UE_HALF_PI)
+			: FMath::Abs(FMath::FindDeltaAngleRadians(CrankAngle, 0.f)) <= UE_HALF_PI ? 0.f : UE_PI;
+	}
 	// Which kind of bar a bike has: the default grip tells it (hoods = drop bar, aero end = time trial, flat)
 	inline WLBikeContacts::EGripPose GripKind(const WLBikeContacts::FBike& Bike) { return WLBikeContacts::Grips[Bike.Grip].Pose; }
 	// 38.6: the hand position the ride asks for right now (Docs/konzept-fahrer.md 3.8): -1 = free, the rider's

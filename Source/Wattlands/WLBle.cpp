@@ -1,5 +1,54 @@
 #include "WLBle.h"
+#include "WLBleParse.h"
 #include "WLSettings.h"
+
+namespace
+{
+	// 131.1: button edges from the BLE thread to the game thread (one producer, one consumer per platform)
+	FCriticalSection GButtonLock;
+	TArray<WLBle::EButton> GButtonQueue;
+}
+
+void WLBle::PushButton(EButton Button)
+{
+	if (Button == EButton::None)
+	{
+		return;
+	}
+	FScopeLock Lock(&GButtonLock);
+	GButtonQueue.Add(Button);
+}
+
+WLBle::EButton WLBle::TakeButton()
+{
+	FScopeLock Lock(&GButtonLock);
+	if (GButtonQueue.IsEmpty())
+	{
+		return EButton::None;
+	}
+	const EButton Button = GButtonQueue[0];
+	GButtonQueue.RemoveAt(0);
+	return Button;
+}
+
+WLBle::EButton WLBle::ClickButtonForBit(uint32 ClickBit)
+{
+	using namespace WLBleParse;
+	switch (ClickBit)
+	{
+	case ClickLeft: return EButton::Left;
+	case ClickRight: return EButton::Right;
+	case ClickUp: return EButton::Up;
+	case ClickDown: return EButton::Down;
+	case ClickPlus: return EButton::Plus;
+	case ClickMinus: return EButton::Minus;
+	case ClickA: return EButton::A;
+	case ClickB: return EButton::B;
+	case ClickY: return EButton::Y;
+	case ClickZ: return EButton::Z;
+	default: return EButton::None;
+	}
+}
 
 #if !PLATFORM_MAC && !PLATFORM_WINDOWS
 
@@ -26,7 +75,6 @@ void WLBle::WriteControlPoint(const TArray<uint8>&) {}
 void WLBle::SpinDown(bool) {}
 int32 WLBle::SpinDownState() { return 0; }
 void WLBle::WatchButtons(bool) {}
-WLBle::EButton WLBle::TakeButton() { return EButton::None; }
 void WLBle::Assign(EChannel, const FString&) {}
 void WLBle::ForgetDevices() {}
 void WLBle::SetPairing(bool) {}

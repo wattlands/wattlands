@@ -14,6 +14,7 @@
 #include "WLWeather.h"
 #include "WLWorlds.h"
 #include "WLWorldStore.h"
+#include "WLContentStore.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
@@ -319,7 +320,7 @@ UTextBlock* UWLHudWidget::Text(int32 Size, const FLinearColor& Color, bool bBold
 	return Block;
 }
 
-UWidget* UWLHudWidget::Panel(UWidget* Content, float Alpha, float Padding)
+UWidget* UWLHudWidget::Panel(UWidget* Content, float Alpha, float Pad)
 {
 	// 39.1: panels take their fill, radius and outline from the style. The alpha picks the role: the
 	// stronger surfaces (workout) read PanelStrong, the normal ones Panel, and the chip bar's Bar may be
@@ -331,12 +332,12 @@ UWidget* UWLHudWidget::Panel(UWidget* Content, float Alpha, float Padding)
 	{
 		UBorder* Bare = WidgetTree->ConstructWidget<UBorder>();
 		Bare->SetBrushColor(FLinearColor::Transparent);
-		Bare->SetPadding(FMargin(Padding));
+		Bare->SetPadding(FMargin(Pad));
 		Bare->SetContent(Content);
 		return Bare;
 	}
 	UBorder* Border = Round(WidgetTree, Content, S.Radius, Fill, S.OutlineWidth, S.Outline);
-	Border->SetPadding(FMargin(Padding));
+	Border->SetPadding(FMargin(Pad));
 	if (S.ShadowOffset > 0.f)
 	{
 		// Hard shadow: two bands at the right and the bottom edge, as far out as the wrapper's padding.
@@ -628,10 +629,10 @@ void UWLHudWidget::BuildRideLayer(UCanvasPanel* Root)
 	if (S.bFullStrip)
 	{
 		// 39.1 Panorama: the lap ribbon runs edge to edge along the bottom, the 1 km profile sits above it
-		UCanvasPanelSlot* Slot = Ride->AddChildToCanvas(RouteProfile);
-		Slot->SetAnchors(FAnchors(0.f, 1.f, 1.f, 1.f));
-		Slot->SetAlignment(FVector2D(0.f, 1.f));
-		Slot->SetOffsets(FMargin(0.f, 0.f, 0.f, S.RouteHeight));
+		UCanvasPanelSlot* RibbonSlot = Ride->AddChildToCanvas(RouteProfile);
+		RibbonSlot->SetAnchors(FAnchors(0.f, 1.f, 1.f, 1.f));
+		RibbonSlot->SetAlignment(FVector2D(0.f, 1.f));
+		RibbonSlot->SetOffsets(FMargin(0.f, 0.f, 0.f, S.RouteHeight));
 		if (UCanvasPanelSlot* ProfileCanvas = Cast<UCanvasPanelSlot>(Profile->Slot))
 		{
 			ProfileCanvas->SetPosition(FVector2D(0.f, -float(S.RouteHeight + 6)));
@@ -1170,11 +1171,11 @@ void UWLHudWidget::BuildMenuPage(UCanvasPanel* Root)
 	};
 	WorkoutStripLeft = TileChevron(TEXT("‹"));
 	Add(TileLine, WorkoutStripLeft)->SetVerticalAlignment(VAlign_Center);
-	for (int32 Slot = 0; Slot < WorkoutTileCount; ++Slot)
+	for (int32 Tile = 0; Tile < WorkoutTileCount; ++Tile)
 	{
 		UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
 		UBorder* Image = Round(WidgetTree, Sized(WidgetTree,
-			CardPaint([this, Slot](const FWLPainter& P) { PaintWorkoutTile(P, Slot); }), 0.f, 66.f), 10.f, Surface2);
+			CardPaint([this, Tile](const FWLPainter& P) { PaintWorkoutTile(P, Tile); }), 0.f, 66.f), 10.f, Surface2);
 		WorkoutTileImages.Add(Image);
 		Add(Content, Image);
 		WorkoutTileNames.Add(Text(15, Ink, true));
@@ -1188,7 +1189,7 @@ void UWLHudWidget::BuildMenuPage(UCanvasPanel* Root)
 		WorkoutTileProfiles.AddDefaulted();
 		WorkoutTileBars.AddDefaulted();
 		// 106.2: the tiles share the width the chevron buttons leave
-		Add(TileLine, TileCard, true, Slot ? 12.f : 10.f)
+		Add(TileLine, TileCard, true, Tile ? 12.f : 10.f)
 			->SetVerticalAlignment(VAlign_Fill); // all four tiles share the tallest height
 	}
 	WorkoutStripRight = TileChevron(TEXT("›"));
@@ -1365,10 +1366,35 @@ void UWLHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		return;
 	}
-	// Loading screen: visible while the world builds or the new level loads
-	const bool bLoading = Hud->LoadingUntil > GetWorld()->GetUnpausedTimeSeconds(); // menus pause world time
+	// Loading screen: visible while the world builds, the new level loads or the content gate runs (130.3)
+	const bool bGate = Hud->bContentGate;
+	const bool bLoading = bGate || Hud->LoadingUntil > GetWorld()->GetUnpausedTimeSeconds(); // menus pause world time
 	Show(LoadingPanel, bLoading);
-	if (bLoading)
+	if (bGate)
+	{
+		SetText(LoadingBrand, FString(TEXT("Wattlands")));
+		const bool bFailed = Hud->bContentFailed;
+		SetText(LoadingTitle, FString(bFailed ? T(TEXT("Inhalte konnten nicht geladen werden")) : T(TEXT("Inhalte werden geladen"))));
+		const bool bSizes = Hud->ContentTotalBytes > 0;
+		if (bSizes)
+		{
+			// KB below one MB, so a small test pack does not read "0 / 0 MB"
+			const bool bKb = Hud->ContentTotalBytes < (1 << 20);
+			const int64 Done = Hud->ContentDoneBytes() >> (bKb ? 10 : 20);
+			const int64 Total = Hud->ContentTotalBytes >> (bKb ? 10 : 20);
+			SetText(LoadingInfo, bKb
+				? WLSettings::Format(TEXT("{0} / {1} KB"), { FString::FromInt(int32(Done)), FString::FromInt(int32(Total)) })
+				: WLSettings::Format(TEXT("{0} / {1} MB"), { FString::FromInt(int32(Done)), FString::FromInt(int32(Total)) }));
+		}
+		else
+		{
+			SetText(LoadingInfo, FString());
+		}
+		Show(LoadingInfo, bSizes);
+		SetText(LoadingHint, FString(bFailed ? T(TEXT("Enter: erneut versuchen   Esc: beenden")) : T(TEXT("Lädt …"))));
+		Show(LoadingHint, true);
+	}
+	else if (bLoading)
 	{
 		SetText(LoadingBrand, FString(TEXT("Wattlands")));
 		SetText(LoadingTitle, Hud->LoadingWorld);
@@ -1461,13 +1487,13 @@ void UWLHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	SetText(GearLine, WLSettings::Format(TEXT("Gang {0}/{1}"), { WLSettings::Num(Bike->GetGear()), WLSettings::Num(UWLTrainerPower::MaxGear) }));
 	Show(GearLine, Bike->IsTrainerActive());
 	// The segment timer follows the power panel: the badge, the power-up button and the gear row grow it
-	if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(SegmentPanel->Slot))
+	if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(SegmentPanel->Slot))
 	{
 		const float Height = On(EWLHudElement::Power) ? PowerPanel->GetCachedGeometry().GetLocalSize().Y : 0.f;
 		const float Top = 30.f + (Height > 1.f ? Height : (On(EWLHudElement::Power) ? 250.f : 0.f)) + 20.f; // 250: until the first layout
-		if (!FMath::IsNearlyEqual(Slot->GetPosition().Y, Top))
+		if (!FMath::IsNearlyEqual(CanvasSlot->GetPosition().Y, Top))
 		{
-			Slot->SetPosition(FVector2D(Slot->GetPosition().X, Top));
+			CanvasSlot->SetPosition(FVector2D(CanvasSlot->GetPosition().X, Top));
 		}
 	}
 
@@ -1573,12 +1599,12 @@ void UWLHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (On(EWLHudElement::Riders))
 	{
 		// 50.3: the list hangs under the map; without the map it moves up instead of leaving a hole
-		if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(RiderPanel->Slot))
+		if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(RiderPanel->Slot))
 		{
 			const float Top = 30.f + (On(EWLHudElement::MapTitle) ? St->MapSize + 10.f : 0.f);
-			if (!FMath::IsNearlyEqual(Slot->GetPosition().Y, Top))
+			if (!FMath::IsNearlyEqual(CanvasSlot->GetPosition().Y, Top))
 			{
-				Slot->SetPosition(FVector2D(Slot->GetPosition().X, Top));
+				CanvasSlot->SetPosition(FVector2D(CanvasSlot->GetPosition().X, Top));
 			}
 		}
 		struct FNearby
@@ -1594,7 +1620,7 @@ void UWLHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 				continue;
 			}
 			Nearby.Add({ Other.Get(),
-				FVector::DotProduct(Other->GetActorLocation() - Bike->GetActorLocation(), Bike->RideForward()) / 100.f }); // 86.4
+				float(FVector::DotProduct(Other->GetActorLocation() - Bike->GetActorLocation(), Bike->RideForward()) / 100.f) }); // 86.4
 		}
 		Nearby.Sort([](const FNearby& A, const FNearby& B) { return FMath::Abs(A.GapM) < FMath::Abs(B.GapM); });
 		SetText(RiderTitle, T(TEXT("Fahrer in der Nähe")));
@@ -1976,7 +2002,8 @@ void UWLHudWidget::TickMenuPanel(const AWLBike* Bike, bool bMessageOn)
 				RowProfiles[i] = Hud->Workouts[Row.Gear].Profile;
 			}
 			// Section header row: ink like a normal row, the accent stays on the rule and the selection
-			const FLinearColor Color = (bHeader || Row.bEnabled) ? Ink : Off;
+			// The version info row is disabled (not selectable) but still reads like a normal row
+			const FLinearColor Color = (bHeader || Row.bEnabled || Row.Item == AWLHud::EItem::Version) ? Ink : Off;
 			// The device list puts the info on a second line under the name, so long names keep the full width (59.1)
 			const bool bInfo = bDevices && !bHeader && !Row.Value.IsEmpty();
 			SetText(RowLabels[i], bHeader ? Row.Label.ToUpper() : Row.Label); // section labels in capitals
@@ -2109,11 +2136,20 @@ void UWLHudWidget::TickMenuPanel(const AWLBike* Bike, bool bMessageOn)
 		// A locked world names its level in the pill below, the row's "ab Level" would say it a third time
 		SetText(WorldStageStats, bRow && !bLocked ? Rows[SelRow].Value : FString());
 		Show(WorldStageStats, bRow && !bLocked);
+		// 130.6: an optional world without its pack downloads here; the pill starts, retries or shows the progress
+		const UWLContentStore* PackStore = Hud->GetGameInstance() ? Hud->GetGameInstance()->GetSubsystem<UWLContentStore>() : nullptr;
+		const bool bNeedsPack = !bLoaded && !bLocked && WLWorlds::NeedsPackDownload(World, PackStore && PackStore->IsMounted(World.Map));
+		const bool bPackOffered = bNeedsPack && PackStore && WLContentStore::PickOffer(PackStore->GetOffers(), World.Map);
+		const WLContentStore::EState PackState = bPackOffered ? PackStore->GetState(World.Map) : WLContentStore::EState::Unknown;
 		// The loaded world opens its routes even below its level (dev start, a level that went down)
 		SetText(WorldStageAction, bLoaded ? FString(T(TEXT("Enter: Strecke wählen")))
 			: bLocked ? WLSettings::Format(TEXT("Gesperrt bis Level {0}"), { WLSettings::Num(World.UnlockLevel) })
-			: FString(T(TEXT("Enter: Welt laden"))));
-		Fill(WorldStageActionPill, bLocked && !bLoaded ? Coral : Violet);
+			: !bNeedsPack ? FString(T(TEXT("Enter: Welt laden")))
+			: !bPackOffered ? FString(T(TEXT("nicht erreichbar")))
+			: PackState == WLContentStore::EState::Downloading ? WLSettings::Format(TEXT("Lädt … {0} %"), { WLSettings::Num(PackStore->GetProgress() * 100.f, 0) })
+			: PackState == WLContentStore::EState::Failed ? FString(T(TEXT("Enter: erneut laden")))
+			: FString(T(TEXT("Enter: laden"))));
+		Fill(WorldStageActionPill, ((bLocked && !bLoaded) || (bNeedsPack && !bPackOffered)) ? Coral : Violet);
 		if (bRow)
 		{
 			const FGeometry& StageGeo = WorldStage->GetCachedGeometry();
@@ -2353,7 +2389,7 @@ void UWLHudWidget::TickBar(const FGeometry& MyGeometry, bool bVisible)
 	const AWLHud::FRideState State = Hud->RideState();
 	const APlayerController* PC = Hud->GetOwningPlayerController();
 	const bool bPointer = PC && PC->ShouldShowMouseCursor(); // hidden pointer: no hover, no lit chips
-	const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
+	const FVector2D Pointer = FSlateApplication::Get().GetCursorPos();
 	const AWLBike* Bike = GetBike();
 	if (!bVisible)
 	{
@@ -2370,9 +2406,9 @@ void UWLHudWidget::TickBar(const FGeometry& MyGeometry, bool bVisible)
 		// a stale StripPush would leave them shifted to the right
 		for (UWidget* Strip : { Profile.Get(), St->bFullStrip ? nullptr : RouteProfile.Get() })
 		{
-			if (UCanvasPanelSlot* Slot = Strip ? Cast<UCanvasPanelSlot>(Strip->Slot) : nullptr)
+			if (UCanvasPanelSlot* CanvasSlot = Strip ? Cast<UCanvasPanelSlot>(Strip->Slot) : nullptr)
 			{
-				Slot->SetPosition(FVector2D(0.f, Slot->GetPosition().Y));
+				CanvasSlot->SetPosition(FVector2D(0.f, CanvasSlot->GetPosition().Y));
 			}
 		}
 		StripPush = 0.f;
@@ -2407,7 +2443,7 @@ void UWLHudWidget::TickBar(const FGeometry& MyGeometry, bool bVisible)
 				Area.Min.X = (Pill.Min.X + Pill.Max.X) * 0.5f;
 			}
 			const bool bEnabled = AWLHud::ChipEnabled(Chip, State);
-			const bool bHover = bPointer && (Chip == AWLHud::EChip::GearUp ? Pill.IsInside(Cursor) : Area.IsInside(Cursor));
+			const bool bHover = bPointer && (Chip == AWLHud::EChip::GearUp ? Pill.IsInside(Pointer) : Area.IsInside(Pointer));
 			Fill(Border, bHover && bEnabled ? St->ChipHover : (bEnabled ? St->Chip : St->ChipOff));
 			SetText(ChipLabels[Index], Label);
 			ChipLabels[Index]->SetColorAndOpacity(FSlateColor(Dim(St->ChipText, bEnabled)));
@@ -2426,7 +2462,7 @@ void UWLHudWidget::TickBar(const FGeometry& MyGeometry, bool bVisible)
 	if (bPointer && ChipBar)
 	{
 		const FGeometry& Bar = ChipBar->GetCachedGeometry();
-		bOnBar = FBox2D(Bar.GetAbsolutePosition(), Bar.GetAbsolutePosition() + Bar.GetAbsoluteSize()).IsInside(Cursor);
+		bOnBar = FBox2D(Bar.GetAbsolutePosition(), Bar.GetAbsolutePosition() + Bar.GetAbsoluteSize()).IsInside(Pointer);
 	}
 	const int32 TipChip = AWLHud::RideBarTipChip(HoveredTip, TipLastChip, bOnBar, Hud->DevTipChip);
 	TipLastChip = TipChip;
@@ -2444,9 +2480,9 @@ void UWLHudWidget::TickBar(const FGeometry& MyGeometry, bool bVisible)
 		if (!FMath::IsNearlyEqual(Offset, TipOffset))
 		{
 			TipOffset = Offset;
-			if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(ChipTip->Slot))
+			if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(ChipTip->Slot))
 			{
-				Slot->SetPosition(FVector2D(30.f, Offset));
+				CanvasSlot->SetPosition(FVector2D(30.f, Offset));
 			}
 		}
 	}
@@ -2480,7 +2516,7 @@ void UWLHudWidget::TickBar(const FGeometry& MyGeometry, bool bVisible)
 			SetText(PopLabels[i], Row);
 			const FGeometry& Geo = PopRows[i]->GetCachedGeometry();
 			Hud->PopRects[i] = FBox2D(Geo.GetAbsolutePosition(), Geo.GetAbsolutePosition() + Geo.GetAbsoluteSize());
-			const bool bHover = bPointer && Hud->PopRects[i].IsInside(Cursor);
+			const bool bHover = bPointer && Hud->PopRects[i].IsInside(Pointer);
 			Fill(PopRows[i], bHover ? St->ChipHover : St->Chip);
 		}
 	}
@@ -2501,9 +2537,9 @@ void UWLHudWidget::TickBar(const FGeometry& MyGeometry, bool bVisible)
 			StripPush = Push;
 			for (UWidget* Strip : { Profile.Get(), St->bFullStrip ? nullptr : RouteProfile.Get() })
 			{
-				if (UCanvasPanelSlot* Slot = Strip ? Cast<UCanvasPanelSlot>(Strip->Slot) : nullptr)
+				if (UCanvasPanelSlot* CanvasSlot = Strip ? Cast<UCanvasPanelSlot>(Strip->Slot) : nullptr)
 				{
-					Slot->SetPosition(FVector2D(Push, Slot->GetPosition().Y));
+					CanvasSlot->SetPosition(FVector2D(Push, CanvasSlot->GetPosition().Y));
 				}
 			}
 		}
@@ -2642,14 +2678,14 @@ void UWLHudWidget::TickWorkout(const AWLBike* Bike, bool bVisible, bool bEnabled
 	const AWLHud::FRideState State = Hud->RideState();
 	const APlayerController* PC = Hud->GetOwningPlayerController();
 	const bool bPointer = PC && PC->ShouldShowMouseCursor();
-	const FVector2D Cursor = FSlateApplication::Get().GetCursorPos();
+	const FVector2D Pointer = FSlateApplication::Get().GetCursorPos();
 	Hud->WorkoutRects.SetNum(AWLHud::WorkoutButtonCount);
 	for (int32 i = 0; i < AWLHud::WorkoutButtonCount; ++i)
 	{
 		const bool bOn = AWLHud::WorkoutButtonEnabled(static_cast<AWLHud::EWorkoutButton>(i), State);
 		const FGeometry& Geo = WorkoutButtons[i]->GetCachedGeometry();
 		const FBox2D Area(Geo.GetAbsolutePosition(), Geo.GetAbsolutePosition() + Geo.GetAbsoluteSize());
-		const bool bHover = bPointer && Area.IsInside(Cursor);
+		const bool bHover = bPointer && Area.IsInside(Pointer);
 		// 44.1: only a wash at rest, the full chip under the pointer; the label keeps the panel's text colour
 		const bool bLit = bHover && bOn;
 		Fill(WorkoutButtons[i], bLit ? St->ChipHover : QuietFill(St->Text, bOn));
@@ -3351,16 +3387,16 @@ void UWLHudWidget::FillStripArrows(const UWidget* Left, const UWidget* Right) co
 	}
 }
 
-void UWLHudWidget::PaintWorkoutTile(const FWLPainter& P, int32 Slot) const
+void UWLHudWidget::PaintWorkoutTile(const FWLPainter& P, int32 Tile) const
 {
 	// 24.9: the category's first session as bars over its accent field; the bar color comes from the tick
 	// (white on the strong field, dark accent on the wash)
-	if (!WorkoutTileProfiles.IsValidIndex(Slot) || !WorkoutTileBars.IsValidIndex(Slot)
-		|| WorkoutTileProfiles[Slot].Num() < 2)
+	if (!WorkoutTileProfiles.IsValidIndex(Tile) || !WorkoutTileBars.IsValidIndex(Tile)
+		|| WorkoutTileProfiles[Tile].Num() < 2)
 	{
 		return;
 	}
-	const TArray<FVector2D>& Samples = WorkoutTileProfiles[Slot];
+	const TArray<FVector2D>& Samples = WorkoutTileProfiles[Tile];
 	// Same floor as the ride HUD, so sprint sessions do not flat-top; the peak itself scales the bars
 	float MaxPower = 1.2f;
 	for (const FVector2D& Point : Samples)
@@ -3372,7 +3408,7 @@ void UWLHudWidget::PaintWorkoutTile(const FWLPainter& P, int32 Slot) const
 	{
 		// Freeride has no target: a flat stub like the row preview
 		const float Height = P.Size.Y * (Samples[i].Y > 0.f ? Samples[i].Y : 0.5f) / MaxPower;
-		P.Rect(i * ColW, P.Size.Y - Height, ColW - 0.5f, Height, WorkoutTileBars[Slot]);
+		P.Rect(i * ColW, P.Size.Y - Height, ColW - 0.5f, Height, WorkoutTileBars[Tile]);
 	}
 }
 

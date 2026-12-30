@@ -107,6 +107,9 @@ void AWLBike::TickDevShot(float DeltaSeconds)
 	{
 		DevHeartRate = FMath::Clamp(Value, 0.f, 250.f); // simulated pulse, GetHeartRate adds the swing
 	}
+	FParse::Value(Cmd, TEXT("wlstopat="), DevStop);
+	FParse::Value(Cmd, TEXT("wlbrake="), DevBrake);
+	FParse::Value(Cmd, TEXT("wlholdat="), DevHold);
 	if (FParse::Value(Cmd, TEXT("wlcrank="), Value))
 	{
 		DevCrankRad = FMath::DegreesToRadians(Value); // -wlcrank=135: hold the crank, e.g. to photograph the lean
@@ -760,7 +763,7 @@ void AWLBike::TickDevShot(float DeltaSeconds)
 		// 38.1: joint positions in bike space (cm), so a rewrite of the pose can be compared in numbers
 		if (FParse::Param(Cmd, TEXT("wlposedump")) && RiderMesh->GetSkinnedAsset())
 		{
-			UE_LOG(LogTemp, Display, TEXT("WL stop: alpha %.2f, stand %d, crank %.0f deg"), StopAlpha, StandSide, FMath::RadiansToDegrees(CrankAngle));
+			UE_LOG(LogTemp, Display, TEXT("WL stop: alpha %.2f, stand %d, crank %.0f deg"), StopClock.Stop, StandSide, FMath::RadiansToDegrees(CrankAngle));
 			const FTransform& ToWorld = LeanPivot->GetComponentTransform();
 			for (const TCHAR* Bone : { TEXT("pelvis"), TEXT("spine_04"), TEXT("head"), TEXT("lowerarm_l"), TEXT("hand_l"), TEXT("lowerarm_r"),
 				TEXT("hand_r"), TEXT("calf_l"), TEXT("foot_l"), TEXT("ball_l"), TEXT("calf_r"), TEXT("foot_r"), TEXT("ball_r") })

@@ -18,11 +18,13 @@
 #include "WLNet.h"
 #include "WLWorlds.h"
 #include "WLWorldStore.h"
+#include "WLContentStore.h"
 #include "WLGear.h"
 #include "WLBle.h"
 #include "WLAnt.h"
 #include "WLPowerSource.h"
 #include "WLUpdate.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
@@ -113,11 +115,35 @@ namespace
 		return Game ? Game->GetSubsystem<UWLWorldStore>() : nullptr;
 	}
 
+	// 130.3: the content pack store of this game instance, null in a bare world
+	UWLContentStore* ContentStore(const AActor* Owner)
+	{
+		UGameInstance* Game = Owner ? Owner->GetGameInstance() : nullptr;
+		return Game ? Game->GetSubsystem<UWLContentStore>() : nullptr;
+	}
+
 	// 69.5: a pak set's size for the world page; whole MB from 1 MB, KB below it
 	FString WorldSize(int64 Bytes)
 	{
 		return Bytes >= (1 << 20) ? FString::Printf(TEXT("%.0f MB"), double(Bytes) / double(1 << 20))
 			: FString::Printf(TEXT("%.0f KB"), double(Bytes) / 1024.0);
+	}
+
+	// 130.6: size of an optional world pack from the offers, empty when the index does not list it
+	FString WorldPackSize(const AActor* Owner, const FString& Id)
+	{
+		const UWLContentStore* Store = ContentStore(Owner);
+		const WLContentStore::FPack* Offer = Store ? WLContentStore::PickOffer(Store->GetOffers(), Id) : nullptr;
+		if (!Offer)
+		{
+			return FString();
+		}
+		int64 Bytes = 0;
+		for (const WLContentStore::FFile& File : Offer->Files)
+		{
+			Bytes += File.Size;
+		}
+		return WorldSize(Bytes);
 	}
 
 	const TCHAR* const WorldBackKey = TEXT("<back>"); // 69.7: MenuKey of "Zurück" on the world page; no world id has a '<'
@@ -153,6 +179,14 @@ bool AWLHud::OpenWorld(const FString& Map)
 			if (World.bDownloadable && (!Store || !Store->IsMounted(World.Map)))
 			{
 				WorkoutMessage = WLSettings::Format(TEXT("{0} ist nicht mehr installiert"), { T(*World.Name) });
+				MessageUntil = GetWorld()->GetTimeSeconds() + 5.f;
+				return false;
+			}
+			// 130.6: an optional world whose pack is not installed downloads in the world page first
+			const UWLContentStore* Packs = ContentStore(this);
+			if (WLWorlds::NeedsPackDownload(World, Packs && Packs->IsMounted(World.Map)))
+			{
+				WorkoutMessage = WLSettings::Format(TEXT("{0}: im Weltmenü laden"), { T(*World.Name) });
 				MessageUntil = GetWorld()->GetTimeSeconds() + 5.f;
 				return false;
 			}
@@ -477,6 +511,23 @@ void AWLHud::BeginPlay()
 	bLoadingLevel = true;
 	const bool bStartMap = UGameplayStatics::GetCurrentLevelName(this) == WLStartMap;
 	LoadingUntil = bStartMap ? 0.f : GetWorld()->GetUnpausedTimeSeconds() + 2.f; // menus pause world time
+	// 130.3: app + packs: the gate checks the index and loads missing packs before the menu opens. A cached
+	// index whose packs are all installed lets the gate pass at once (offline start is a no-op); the index is
+	// still fetched in the background to refresh the cache.
+	if (bStartMap && WLContentStore::GateEnabled())
+	{
+		if (UWLContentStore* Store = ContentStore(this))
+		{
+			Store->FetchIndex();
+			if (!Store->HasIndex() || Store->GetMissingBytes() > 0)
+			{
+				bContentGate = true;
+				bContentFailed = false;
+				ContentTotalBytes = -1;
+				UE_LOG(LogTemp, Display, TEXT("WL content: gate on, %d packs installed"), Store->GetInstalled().Num());
+			}
+		}
+	}
 	// 72.6: a route video starts on the start line, the loading panel would cover its first two seconds
 	float MovieShot = 0.f;
 	bMovie = (FParse::Value(Cmd, TEXT("wlshots="), MovieShot) && MovieShot > 0.f)
@@ -490,6 +541,21 @@ void AWLHud::BeginPlay()
 		LoadingUntil = GetWorld()->GetUnpausedTimeSeconds() + 3600.f; // for screenshots
 	}
 	bShowKeys = FParse::Param(Cmd, TEXT("wlkeys")); // key overview for screenshots
+	// 130.6: -wlworldpack=<Map>[:N] selects that world on the worlds page and presses Enter N times (default 1;
+	// the second press waits for the world's pack to be mounted, for the same-session load)
+	FString PackFlag;
+	if (FParse::Value(Cmd, TEXT("wlworldpack="), PackFlag))
+	{
+		FString PackCount;
+		if (PackFlag.Split(TEXT(":"), &DevWorldPack, &PackCount) && PackCount.IsNumeric())
+		{
+			DevWorldPackPresses = FMath::Max(1, FCString::Atoi(*PackCount));
+		}
+		else
+		{
+			DevWorldPack = PackFlag;
+		}
+	}
 	bHideAccount = FParse::Param(Cmd, TEXT("wlnoaccount")); // the demo video shows no real account name
 	bPointerDev = FParse::Param(Cmd, TEXT("wlpointer")); // 36.2: pointer stays visible, for trying it out
 	FParse::Value(Cmd, TEXT("wltip="), DevTipChip); // 40.1: the hover tip of one chip, for screenshots
@@ -767,7 +833,7 @@ void AWLHud::BeginPlay()
 	float DevBias = 0.f;
 	if (FParse::Value(Cmd, TEXT("wlbias="), DevBias) && DevBias > 0.f)
 	{
-		WorkoutPercent = FMath::Clamp(FMath::RoundToInt(DevBias), 90, 110);
+		WorkoutPercent = FMath::Clamp(FMath::RoundToInt(DevBias), WorkoutPercentMin, WorkoutPercentMax);
 	}
 	UE_LOG(LogTemp, Display, TEXT("WL workout: %s, %d segments, %.0f min, from %.0f s, %s"),
 		*Workout.Name, Workout.Segments.Num(), Workout.Duration() / 60.f, Elapsed, TargetText(Workout));
@@ -865,10 +931,21 @@ void AWLHud::Tick(float DeltaSeconds)
 	}
 	// 36.2: right after that, because photo mode and menus hide it again
 	TickPointer(PlayerOwner);
+	// 130.3: the content gate blocks the menu until every pack is installed and mounted
+	if (bContentGate)
+	{
+		while (WLBle::TakeButton() != WLBle::EButton::None)
+		{
+		}
+		TickContentGate();
+		return;
+	}
 	// Photo mode: the camera takes the keys, the HUD is idle (no H, E, M, no lane)
 	if (const AWLBike* PhotoBike = Cast<AWLBike>(GetOwningPawn()); PhotoBike && PhotoBike->InPhotoMode())
 	{
-		WLBle::TakeButton(); // keys pressed in photo mode expire instead of piling up for the ride
+		while (WLBle::TakeButton() != WLBle::EButton::None)
+		{
+		} // keys pressed in photo mode expire instead of piling up for the ride
 		TickWorkout(); // 111.1: the world stands still here too, so the trainer has to let go as in the menu
 		return;
 	}
@@ -889,6 +966,9 @@ void AWLHud::Tick(float DeltaSeconds)
 			}
 		}
 		UGameplayStatics::OpenLevel(this, World ? FName(*World->MapPath) : FName(*Map));
+		while (WLBle::TakeButton() != WLBle::EButton::None)
+		{
+		} // clicks pressed while the level loads must not fire in the next ride
 		return;
 	}
 	if (DevProblemSaveAt >= 0.f && GetWorld()->GetTimeSeconds() >= DevProblemSaveAt)
@@ -1009,9 +1089,55 @@ void AWLHud::Tick(float DeltaSeconds)
 	}
 	if (IsMenuOpen())
 	{
-		WLBle::TakeButton(); // keys pressed in menus expire instead of piling up for the ride
+		// 131.1: Click remote buttons in the menu: arrows navigate, A confirms like Enter, B goes back
+		ClickMenuKeys = 0;
+		for (WLBle::EButton Button = WLBle::TakeButton(); Button != WLBle::EButton::None;
+			Button = WLBle::TakeButton())
+		{
+			switch (Button)
+			{
+			case WLBle::EButton::Up: ClickMenuKeys |= ClickMenuUp; break;
+			case WLBle::EButton::Down: ClickMenuKeys |= ClickMenuDown; break;
+			case WLBle::EButton::Left: ClickMenuKeys |= ClickMenuLeft; break;
+			case WLBle::EButton::Right: ClickMenuKeys |= ClickMenuRight; break;
+			case WLBle::EButton::A: ClickMenuKeys |= ClickMenuA; break;
+			case WLBle::EButton::B: ClickMenuKeys |= ClickMenuB; break;
+			default: break;
+			}
+		}
 		TickMenu(PC);
 		return;
+	}
+	// 131.1: Click remote buttons of this frame: B opens the pause menu like M, the rest are ride actions
+	// (left/right steer, up/down and + / - shift gears unless ERG holds the watts, A power-up, Y thumbs up,
+	// Z camera). All presses of this frame, collected once so a pause press does not reach the ride.
+	bool bButtonLeft = false;
+	bool bButtonRight = false;
+	bool bButtonPause = false;
+	bool bButtonUp = false;
+	bool bButtonDown = false;
+	bool bButtonPlus = false;
+	bool bButtonMinus = false;
+	bool bButtonA = false;
+	bool bButtonY = false;
+	bool bButtonZ = false;
+	for (WLBle::EButton Button = WLBle::TakeButton(); Button != WLBle::EButton::None;
+		Button = WLBle::TakeButton())
+	{
+		switch (Button)
+		{
+		case WLBle::EButton::Left: bButtonLeft = true; break;
+		case WLBle::EButton::Right: bButtonRight = true; break;
+		case WLBle::EButton::Up: bButtonUp = true; break;
+		case WLBle::EButton::Down: bButtonDown = true; break;
+		case WLBle::EButton::Plus: bButtonPlus = true; break;
+		case WLBle::EButton::Minus: bButtonMinus = true; break;
+		case WLBle::EButton::A: bButtonA = true; break;
+		case WLBle::EButton::B: bButtonPause = true; break;
+		case WLBle::EButton::Y: bButtonY = true; break;
+		case WLBle::EButton::Z: bButtonZ = true; break;
+		default: break;
+		}
 	}
 	// Not while the chat line is open: an "m" there is a letter, not the pause menu. The right mouse
 	// button pauses too, but only while the ride shows the pointer (36.2)
@@ -1020,7 +1146,8 @@ void AWLHud::Tick(float DeltaSeconds)
 	{
 		OpenPop = -1; // 36.3: a right click first closes an open dropup, it does not pause
 	}
-	else if ((PC->WasInputKeyJustPressed(EKeys::M) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right) || bRightClick) && !bTyping)
+	else if ((PC->WasInputKeyJustPressed(EKeys::M) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right)
+		|| bRightClick || bButtonPause) && !bTyping)
 	{
 		PointerSeenAt = -100.f; // the next ride starts without a stray pointer
 		Menu = EMenu::Pause;
@@ -1030,10 +1157,29 @@ void AWLHud::Tick(float DeltaSeconds)
 	// Left/right select the lane or, at a junction, the path
 	if (AWLBike* Bike = Cast<AWLBike>(GetOwningPawn()))
 	{
-		// 2.8: Click remote buttons act like right/left arrow
-		const WLBle::EButton Button = WLBle::TakeButton();
-		const bool bButtonRight = Button == WLBle::EButton::Right;
-		const bool bButtonLeft = Button == WLBle::EButton::Left;
+		// 2.8/131.1: Click remote buttons: left/right act like arrow left/right, up/down (and + / -) shift
+		// the gears unless ERG holds the watts, A uses a power-up, Y gives a thumbs up, Z switches the camera
+		const bool bClickGear = ClickGearEnabled(RideState());
+		if (bClickGear && (bButtonUp || bButtonPlus))
+		{
+			DoRideAction(ERideAction::GearUp);
+		}
+		if (bClickGear && (bButtonDown || bButtonMinus))
+		{
+			DoRideAction(ERideAction::GearDown);
+		}
+		if (bButtonA)
+		{
+			DoRideAction(ERideAction::PowerUp);
+		}
+		if (bButtonY)
+		{
+			DoRideAction(ERideAction::Gesture, 0);
+		}
+		if (bButtonZ && !Bike->IsProblemView())
+		{
+			DoRideAction(ERideAction::CameraNext); // as the key path: the problem view keeps its camera
+		}
 		float JunctionM, Side;
 		const float StickX = PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
 		const float Steer = PC->IsInputKeyDown(EKeys::Right) - PC->IsInputKeyDown(EKeys::Left)
@@ -1128,12 +1274,12 @@ bool AWLHud::RideActionEnabled(ERideAction Id, const FRideState& State)
 	case ERideAction::Photo:
 		return bRide;
 	case ERideAction::Gesture:
-		return bRide && !State.bActivity; // 38.10: the drinking arm is not waving either
+		return bRide && !State.bActivity; // 38.10: the drinking arm is not waving either; 129.5: the dropup's drink and shake wait with it
 	case ERideAction::Grip:
 		return bRide && State.bGrip; // a bike with one hold has nothing to cycle
 	case ERideAction::Drink:
 	case ERideAction::Shake:
-		return bRide && !State.bActivity && !State.bGesture; // 38.10: one arm, one thing at a time
+		return bRide && !State.bGesture; // 38.10: one arm, one thing at a time; 129.5: behind a running activity the wish waits
 	case ERideAction::PowerUp:
 		return bRide && State.bPowerUp;
 	case ERideAction::Keys:
@@ -1149,6 +1295,39 @@ bool AWLHud::RideActionEnabled(ERideAction Id, const FRideState& State)
 		return bRide && bWorkout && State.bSegment && State.bNextSegment;
 	}
 	return false;
+}
+
+bool AWLHud::ClickGearEnabled(const FRideState& State)
+{
+	const bool bRide = State.bBike && !State.bTyping && !State.bMenu && !State.bPaused;
+	return bRide && !State.bErg;
+}
+
+uint8 AWLHud::ClickMenuKeyMask(const FKey& Key)
+{
+	if (Key == EKeys::Up) { return ClickMenuUp; }
+	if (Key == EKeys::Down) { return ClickMenuDown; }
+	if (Key == EKeys::Left) { return ClickMenuLeft; }
+	if (Key == EKeys::Right) { return ClickMenuRight; }
+	if (Key == EKeys::Enter) { return ClickMenuA; }
+	if (Key == EKeys::Escape) { return ClickMenuB; }
+	return 0;
+}
+
+bool AWLHud::MenuKeyDown(APlayerController* PC, const FKey& Key) const
+{
+	if (PC && PC->WasInputKeyJustPressed(Key))
+	{
+		return true;
+	}
+	// 131.1: while the account/Strava text box has focus the keys belong to Slate; Click arrows and A
+	// must not bypass it (they would change the edited field or confirm with the uncommitted draft)
+	const uint8 Mask = ClickMenuKeyMask(Key);
+	if (Mask == 0 || (Mask != ClickMenuB && Widget && Widget->IsTypingAccount()))
+	{
+		return false;
+	}
+	return (ClickMenuKeys & Mask) != 0;
 }
 
 TArray<AWLHud::FRideAction> AWLHud::RideActionsFor(const FRideState& State)
@@ -1212,6 +1391,7 @@ AWLHud::FRideState AWLHud::RideState() const
 	State.bGrip = Bike && Bike->HasGripChoice();
 	State.bActivity = Bike && Bike->IsActivityRunning();
 	State.bGesture = Bike && Bike->IsGestureRunning();
+	State.bErg = ErgApplied > 0.f; // 131.1: TickWorkout sends a target only while ERG holds the watts
 	return State;
 }
 
@@ -1282,7 +1462,7 @@ bool AWLHud::DoRideAction(ERideAction Id, int32 Index)
 	}
 	if (Id == ERideAction::WorkoutUp || Id == ERideAction::WorkoutDown)
 	{
-		WorkoutPercent = FMath::Clamp(WorkoutPercent + (Id == ERideAction::WorkoutUp ? 1 : -1), 90, 110);
+		WorkoutPercent = FMath::Clamp(WorkoutPercent + (Id == ERideAction::WorkoutUp ? 1 : -1), WorkoutPercentMin, WorkoutPercentMax);
 		return true;
 	}
 	if (Id == ERideAction::SkipSegment)
@@ -2107,6 +2287,8 @@ TArray<AWLHud::FMenuRow> AWLHud::MenuRows() const
 				continue;
 			}
 			const bool bUnlocked = Profile.Level() >= World.UnlockLevel;
+			const UWLContentStore* Packs = ContentStore(this);
+			const bool bNeedsPack = WLWorlds::NeedsPackDownload(World, Packs && Packs->IsMounted(World.Map));
 			FString Value;
 			if (!bUnlocked)
 			{
@@ -2115,6 +2297,15 @@ TArray<AWLHud::FMenuRow> AWLHud::MenuRows() const
 			else if (i == Current)
 			{
 				Value = WLSettings::Format(TEXT("geladen · {0}/{1} Routen"), { WLSettings::Num(Ridden), WLSettings::Num(Routes) });
+			}
+			else if (bNeedsPack)
+			{
+				// 130.6: optional world pack not installed: its size (the stage pill starts the download)
+				Value = WorldPackSize(this, World.Map);
+				if (Value.IsEmpty())
+				{
+					Value = FString(T(TEXT("nicht erreichbar")));
+				}
 			}
 			else
 			{
@@ -2378,8 +2569,9 @@ TArray<AWLHud::FMenuRow> AWLHud::MenuRows() const
 	}
 	if (Menu == EMenu::Profile)
 	{
-		return WLSettings::PrivateServices() ? TArray<FMenuRow>{ WeightRow, FtpRow, MaxHrRow, FtpTestRow, AccountRow, StravaRow, BackRow }
-			: TArray<FMenuRow>{ WeightRow, FtpRow, MaxHrRow, FtpTestRow, AccountRow, BackRow };
+		const FMenuRow VersionRow{ EItem::Version, T(TEXT("Version")), UWLWorldStore::RunningBase(), false };
+		return WLSettings::PrivateServices() ? TArray<FMenuRow>{ WeightRow, FtpRow, MaxHrRow, FtpTestRow, AccountRow, StravaRow, VersionRow, BackRow }
+			: TArray<FMenuRow>{ WeightRow, FtpRow, MaxHrRow, FtpTestRow, AccountRow, VersionRow, BackRow };
 	}
 	if (Menu == EMenu::Account)
 	{
@@ -2657,6 +2849,8 @@ TArray<AWLHud::FMenuRow> AWLHud::MenuRows() const
 			{
 				Rows.Add(StravaRow);
 			}
+			// info row: the running app version from ProjectVersion, not selectable
+			Rows.Add({ EItem::Version, T(TEXT("Version")), UWLWorldStore::RunningBase(), false });
 		}
 		Rows.Add({ EItem::Back, T(TEXT("Zurück")), TEXT("") });
 		return Rows;
@@ -3435,6 +3629,134 @@ void AWLHud::ClosePairing()
 	}
 }
 
+int64 AWLHud::ContentDoneBytes() const
+{
+	const UWLContentStore* Store = ContentStore(this);
+	if (!Store || ContentTotalBytes <= 0)
+	{
+		return 0;
+	}
+	const int64 Done = ContentTotalBytes - Store->GetMissingBytes() + Store->GetRunningBytes();
+	return FMath::Clamp(Done, int64(0), ContentTotalBytes);
+}
+
+void AWLHud::TickContentGate()
+{
+	UWLContentStore* Store = ContentStore(this);
+	if (!Store)
+	{
+		bContentGate = false;
+		return;
+	}
+	APlayerController* PC = PlayerOwner;
+	const bool bRetry = PC && (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)
+		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom));
+	if (Store->IsIndexPending())
+	{
+		bContentFailed = false;
+		return;
+	}
+	if (!Store->HasIndex())
+	{
+		bContentFailed = true;
+		if (PC && (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::M)))
+		{
+			FPlatformMisc::RequestExit(false);
+			return;
+		}
+		if (bRetry)
+		{
+			bContentFailed = false;
+			Store->FetchIndex();
+		}
+		return;
+	}
+	if (ContentTotalBytes < 0)
+	{
+		ContentTotalBytes = Store->GetMissingBytes();
+		UE_LOG(LogTemp, Display, TEXT("WL content: gate, %lld MB to load"), ContentTotalBytes >> 20);
+	}
+	bContentFailed = false;
+	// Every offered pack once, in index order; one download runs at a time, a failed one waits for Enter while
+	// the remaining packs are still loaded
+	TArray<FString> Ids;
+	for (const WLContentStore::FPack& Offer : Store->GetOffers())
+	{
+		// 130.6: optional world packs that are not installed wait for the world page; installed ones update here
+		if (!WLContentStore::AutoDownload(Offer, Store->GetInstalled()))
+		{
+			continue;
+		}
+		Ids.AddUnique(Offer.Id);
+	}
+	FString Next;
+	FString Failed;
+	FString FailedOptional;
+	for (const FString& Id : Ids)
+	{
+		const WLContentStore::EState State = Store->GetState(Id);
+		if (State == WLContentStore::EState::Downloading)
+		{
+			return;
+		}
+		// A failed update of a mounted pack still shows Update: HasFailed names it as failed, not as work to start
+		if (State == WLContentStore::EState::Failed || Store->HasFailed(Id))
+		{
+			// 130.6: a failed optional world pack (update, mount) does not hold the base game: it stays for the
+			// next start or the world page, the gate closes with the rest
+			const WLContentStore::FPack* Offer = WLContentStore::PickOffer(Store->GetOffers(), Id);
+			if (Offer && Offer->bOptional)
+			{
+				FailedOptional = Id;
+			}
+			else if (Failed.IsEmpty())
+			{
+				Failed = Id;
+			}
+		}
+		else if ((State == WLContentStore::EState::Download || State == WLContentStore::EState::Update) && Next.IsEmpty())
+		{
+			Next = Id;
+		}
+	}
+	if (!Next.IsEmpty())
+	{
+		Store->Download(Next);
+		return;
+	}
+	if (!Failed.IsEmpty())
+	{
+		bContentFailed = true;
+		if (PC && (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::M)))
+		{
+			FPlatformMisc::RequestExit(false);
+			return;
+		}
+		if (bRetry)
+		{
+			bContentFailed = false;
+			if (Store->IsIndexFromCache())
+			{
+				// A cached index may be stale (app or pack update): ask for the real one, sizes start over
+				ContentTotalBytes = -1;
+				Store->FetchIndex();
+			}
+			else
+			{
+				Store->Download(Failed); // a failed download starts again, a failed mount retries the mount
+			}
+		}
+		return;
+	}
+	// Every pack the gate loads is installed and mounted (or the index lists none): the menu opens
+	if (!FailedOptional.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("WL content: optional %s failed, the next start or the world page tries again"), *FailedOptional);
+	}
+	bContentGate = false;
+	UE_LOG(LogTemp, Display, TEXT("WL content: gate done, %lld MB loaded, %d packs"), ContentTotalBytes >> 20, Ids.Num());
+}
+
 void AWLHud::TickMenu(APlayerController* PC)
 {
 	if (!PC->IsPaused() && !bDevSummary && GetWorld()->GetTimeSeconds() > 0.5f)
@@ -3443,7 +3765,7 @@ void AWLHud::TickMenu(APlayerController* PC)
 		SetMenuMotionBlur(false); // otherwise the motion blur of the last frame remains
 	}
 	// Back: M, Esc, gamepad B, right mouse button or the mouse's back button
-	const bool bBack = PC->WasInputKeyJustPressed(EKeys::M) || PC->WasInputKeyJustPressed(EKeys::Escape)
+	const bool bBack = PC->WasInputKeyJustPressed(EKeys::M) || MenuKeyDown(PC, EKeys::Escape)
 		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right) || PC->WasInputKeyJustPressed(EKeys::RightMouseButton)
 		|| PC->WasInputKeyJustPressed(EKeys::ThumbMouseButton); // 106.1: the mouse's back button
 	if (Menu == EMenu::Pause && bBack)
@@ -3553,9 +3875,9 @@ void AWLHud::TickMenu(APlayerController* PC)
 		bStripWheel = WorkoutStripRect.bIsValid && WorkoutStripRect.IsInside(StripCursor);
 		const int32 StripWheel = bStripWheel
 			? PC->WasInputKeyJustPressed(EKeys::MouseScrollDown) - PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) : 0;
-		int32 TileStep = (PC->WasInputKeyJustPressed(EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)
+		int32 TileStep = (MenuKeyDown(PC, EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)
 			|| PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Right))
-			- (PC->WasInputKeyJustPressed(EKeys::Left) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)
+			- (MenuKeyDown(PC, EKeys::Left) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)
 				|| PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Left))
 			+ StripClick + StripWheel;
 		if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !StripClick) // a button click is not a tile click
@@ -3602,9 +3924,9 @@ void AWLHud::TickMenu(APlayerController* PC)
 	// the end; only the stage loads
 	if (Menu == EMenu::Worlds)
 	{
-		MenuIndex = StepWorld(Rows, MenuIndex, (PC->WasInputKeyJustPressed(EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)
+		MenuIndex = StepWorld(Rows, MenuIndex, (MenuKeyDown(PC, EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)
 			|| PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Right) || PC->WasInputKeyJustPressed(EKeys::MouseScrollDown))
-			- (PC->WasInputKeyJustPressed(EKeys::Left) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)
+			- (MenuKeyDown(PC, EKeys::Left) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)
 			|| PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Left) || PC->WasInputKeyJustPressed(EKeys::MouseScrollUp))
 			+ StripClick, WorldPick);
 		if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !StripClick) // a pill lies over the end thumbnails
@@ -3634,8 +3956,8 @@ void AWLHud::TickMenu(APlayerController* PC)
 	const bool bScroll = Rows.Num() > PageSize;
 	// The route cards have their own window in the widget: there the wheel always steps the selection like up/down
 	const bool bRouteCards = Menu == EMenu::Routes;
-	const int32 Step = (PC->WasInputKeyJustPressed(EKeys::Down) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down)
-		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Down)) - (PC->WasInputKeyJustPressed(EKeys::Up)
+	const int32 Step = (MenuKeyDown(PC, EKeys::Down) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down)
+		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Down)) - (MenuKeyDown(PC, EKeys::Up)
 		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Up) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Up))
 		- (bRouteCards ? Wheel : 0);
 	const int32 Page = (PC->WasInputKeyJustPressed(EKeys::PageDown) ? 1 : 0) - (PC->WasInputKeyJustPressed(EKeys::PageUp) ? 1 : 0);
@@ -3692,6 +4014,23 @@ void AWLHud::TickMenu(APlayerController* PC)
 		bHoverPending = true;
 	}
 	MenuFirst = FollowWindow(MenuFirst, MenuIndex, PageSize, Rows.Num());
+	// 130.6: -wlworldpack=<Map> presses Enter on that world, for screenshots of the on-demand pack download
+	bool bDevWorldPack = false;
+	if (Menu == EMenu::Worlds && !DevWorldPack.IsEmpty() && DevWorldPackPressed < DevWorldPackPresses)
+	{
+		const int32 DevRow = Rows.IndexOfByPredicate([this](const FMenuRow& Row)
+		{
+			return Row.Item == EItem::World && WLWorldList().IsValidIndex(Row.Gear) && WLWorldList()[Row.Gear].Map == DevWorldPack;
+		});
+		const UWLContentStore* PackStore = ContentStore(this);
+		// the first press acts (starts the download); a later press waits until the pack is mounted
+		if (DevRow != INDEX_NONE && (DevWorldPackPressed == 0 || (PackStore && PackStore->IsMounted(DevWorldPack))))
+		{
+			MenuIndex = DevRow;
+			++DevWorldPackPressed;
+			bDevWorldPack = true;
+		}
+	}
 	const bool bOnPointed = Under != INDEX_NONE && MenuIndex == Under;
 	if (Menu == EMenu::Worlds && Rows[MenuIndex].Item == EItem::World)
 	{
@@ -3701,15 +4040,15 @@ void AWLHud::TickMenu(APlayerController* PC)
 	MenuKey = Menu != EMenu::Worlds ? FString() : Rows[MenuIndex].Item == EItem::Back ? FString(WorldBackKey)
 		: Rows[MenuIndex].Item == EItem::WorldDownload ? Rows[MenuIndex].Key : FString();
 	// Outside a long list the mouse wheel changes the value of the row under the pointer like left/right
-	const int32 Dir = FMath::Clamp((PC->WasInputKeyJustPressed(EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)
-		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Right)) - (PC->WasInputKeyJustPressed(EKeys::Left)
+	const int32 Dir = FMath::Clamp((MenuKeyDown(PC, EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)
+		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Right)) - (MenuKeyDown(PC, EKeys::Left)
 		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftStick_Left))
 		+ (!bScroll && !bRouteCards && bOnPointed ? Wheel : 0) + (bOnPointed ? ClickDir : 0), -1, 1);
 	const bool bSpace = PC->WasInputKeyJustPressed(EKeys::SpaceBar);
 	// Space types in the workout search and switches autoconnect in the device list, elsewhere it acts like Enter
-	const bool bEnter = PC->WasInputKeyJustPressed(EKeys::Enter)
+	const bool bEnter = MenuKeyDown(PC, EKeys::Enter)
 		|| (bSpace && (Menu != EMenu::Workouts || WorkoutQuery.IsEmpty()) && Menu != EMenu::Devices)
-		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom) || Clicked != INDEX_NONE;
+		|| PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom) || Clicked != INDEX_NONE || bDevWorldPack;
 	AWLBike* Bike = Cast<AWLBike>(GetOwningPawn());
 	// -wlpairing, -wldevices or a HUD already showing the device pages: start Bluetooth on demand
 	if ((Menu == EMenu::Pairing || Menu == EMenu::Devices) && Bike)
@@ -3987,8 +4326,26 @@ bool AWLHud::ActivateFlowRow(APlayerController* PC, const TArray<FMenuRow>& Rows
 		}
 		else
 		{
+			const FWLWorld& Target = WLWorldList()[Wanted];
+			UWLContentStore* Packs = ContentStore(this);
+			if (WLWorlds::NeedsPackDownload(Target, Packs && Packs->IsMounted(Target.Map)))
+			{
+				// 130.6: optional world pack: Enter starts or retries its download; once mounted, Enter loads the world
+				if (Profile.Level() < Target.UnlockLevel)
+				{
+					WorkoutMessage = WLSettings::Format(TEXT("{0} ist ab Level {1} frei"), { T(*Target.Name), WLSettings::Num(Target.UnlockLevel) });
+					MessageUntil = GetWorld()->GetTimeSeconds() + 5.f;
+				}
+				else if (Packs && WLContentStore::PickOffer(Packs->GetOffers(), Target.Map)
+					&& Packs->GetState(Target.Map) != WLContentStore::EState::Downloading && !Packs->Download(Target.Map))
+				{
+					WorkoutMessage = FString(T(TEXT("Es lädt bereits eine Welt")));
+					MessageUntil = GetWorld()->GetTimeSeconds() + 5.f;
+				}
+				break;
+			}
 			// The routes page opens once the world is there; a locked world only reports its level (90.1)
-			if (OpenWorld(WLWorldList()[Wanted].Map))
+			if (OpenWorld(Target.Map))
 			{
 				MenuAfterLoad = EMenu::Routes;
 			}

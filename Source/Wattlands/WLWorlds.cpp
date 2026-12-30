@@ -10,7 +10,7 @@
 
 namespace
 {
-	FWLWorld BuiltinWorld(const TCHAR* Map, const TCHAR* Name, int32 UnlockLevel, const FLinearColor& Accent)
+	FWLWorld BuiltinWorld(const TCHAR* Map, const TCHAR* Name, int32 UnlockLevel, const FLinearColor& Accent, bool bOptionalPack = false)
 	{
 		FWLWorld World;
 		World.Map = Map;
@@ -18,6 +18,7 @@ namespace
 		World.UnlockLevel = UnlockLevel;
 		World.Accent = Accent;
 		World.MapPath = FString::Printf(TEXT("/Game/Maps/%s"), Map);
+		World.bOptionalPack = bOptionalPack;
 		return World;
 	}
 
@@ -86,17 +87,19 @@ namespace
 const TArray<FWLWorld>& WLWorlds::Builtin()
 {
 	static const TArray<FWLWorld> Worlds = {
+		// 130.6: the base installation is Jungle and City (plus the shared packs); the other eight worlds are
+		// optional packs, downloaded in the world page on demand
 		BuiltinWorld(TEXT("Jungle"), TEXT("Dschungel"), 1, FLinearColor(0.02f, 0.28f, 0.12f)),
 		BuiltinWorld(TEXT("City"), TEXT("Großstadt"), 3, FLinearColor(0.12f, 0.20f, 0.34f)),
-		BuiltinWorld(TEXT("Alps"), TEXT("Alpen"), 6, FLinearColor(0.06f, 0.22f, 0.45f)),
-		BuiltinWorld(TEXT("Coast"), TEXT("Küste"), 9, FLinearColor(0.02f, 0.30f, 0.33f)),
-		BuiltinWorld(TEXT("Desert"), TEXT("Wüste"), 12, FLinearColor(0.42f, 0.14f, 0.05f)),
-		BuiltinWorld(TEXT("Ice"), TEXT("Eis"), 15, FLinearColor(0.10f, 0.28f, 0.42f)),
-		BuiltinWorld(TEXT("Neon"), TEXT("Neon"), 18, FLinearColor(0.48f, 0.06f, 0.45f)),
-		BuiltinWorld(TEXT("Station"), TEXT("Raumstation"), 21, FLinearColor(0.06f, 0.28f, 0.55f)),
-		BuiltinWorld(TEXT("Villages"), TEXT("Dörfer"), 24, FLinearColor(0.20f, 0.28f, 0.06f)),
+		BuiltinWorld(TEXT("Alps"), TEXT("Alpen"), 6, FLinearColor(0.06f, 0.22f, 0.45f), true),
+		BuiltinWorld(TEXT("Coast"), TEXT("Küste"), 9, FLinearColor(0.02f, 0.30f, 0.33f), true),
+		BuiltinWorld(TEXT("Desert"), TEXT("Wüste"), 12, FLinearColor(0.42f, 0.14f, 0.05f), true),
+		BuiltinWorld(TEXT("Ice"), TEXT("Eis"), 15, FLinearColor(0.10f, 0.28f, 0.42f), true),
+		BuiltinWorld(TEXT("Neon"), TEXT("Neon"), 18, FLinearColor(0.48f, 0.06f, 0.45f), true),
+		BuiltinWorld(TEXT("Station"), TEXT("Raumstation"), 21, FLinearColor(0.06f, 0.28f, 0.55f), true),
+		BuiltinWorld(TEXT("Villages"), TEXT("Dörfer"), 24, FLinearColor(0.20f, 0.28f, 0.06f), true),
 		// The Sella Ronda left the base with 69.6: Plugins/Worlds/Sella/world.json
-		BuiltinWorld(TEXT("Stelvio"), TEXT("Stelvio"), 27, FLinearColor(0.16f, 0.20f, 0.26f)) };
+		BuiltinWorld(TEXT("Stelvio"), TEXT("Stelvio"), 27, FLinearColor(0.16f, 0.20f, 0.26f), true) };
 	return Worlds;
 }
 

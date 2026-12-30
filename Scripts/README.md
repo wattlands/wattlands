@@ -2,7 +2,7 @@
 
 Every script carries its full usage in its header; this page only says which one to reach for. Python that
 runs outside Unreal is called as `python3 -I Scripts/<name>.py`; editor-side scripts as
-`UnrealEditor-Cmd Wattlands.uproject -ExecutePythonScript=<absolute path> -unattended -nullrhi`; Blender
+`UnrealEditor-Cmd Wattlands.uproject -ExecutePythonScript=<absolute path> -unattended -nullrhi` (`setup_materials.py` and `setup_space.py` with `-RenderOffScreen` instead: UE 5.9 compiles no material without a renderer); Blender
 scripts as `blender -b --python-exit-code 1 --python Scripts/<name>.py -- --out <dir>`.
 
 ## Checks and tests
@@ -10,12 +10,14 @@ scripts as `blender -b --python-exit-code 1 --python Scripts/<name>.py -- --out 
 | Script | Purpose |
 |---|---|
 | `check.sh` | Pre-commit gate: warning-free build, automation tests, Python syntax + selftests, screenshots and placement per world. `--help` lists the modes. |
-| `windows.ps1` | Windows counterpart of `check.sh` and `package_mac.sh`. |
+| `windows_installer.iss` | Inno Setup script of the Windows installer `Dist\wattlands-<version>-win64-setup.exe` (per user, no administrator prompt); compiled by `windows.ps1 package`. |
+| `windows.ps1` | Windows counterpart of `check.sh` and `package_mac.sh`; `package` also chunks the cook and writes the content packs to `Dist\Content\windows` (130.7) and as one file to `Dist\wattlands-<version>-win64-content.zip`. |
 | `check_translations.py` | Every German UI string `T(TEXT("…"))` needs an English entry in `WLSettings.cpp`. |
 | `check_placement.py` | Per built map: meshes floating above the ground or standing outside the landscape, road vs. terrain fit. |
 | `check_routes.sh` | Rides all twelve Coast routes headless in benchmark mode; a route that stalls at a junction never finishes → exit 1. Hours, CPU-bound. |
 | `fit_check.py` | Validates the FIT file written by the `Wattlands.Ride.Fit` test (vendored `fitparse`). |
 | `rider_lods_check.py`, `bike_lods_check.py`, `people_lods_check.py` | GLB checks of the generated models: LODs share bones/slots/UVs, triangle budgets hold. Stdlib only. |
+| `pose_shots.sh` | Close-up screenshot per hand position (`-wlpose`) on every frame, into `Saved/PoseShots/` with a labelled contact sheet; `--view both`, `--bike`, `--pose`, `--body`. |
 | `perf_riders.sh` | Rider perf protocol: scenarios A (210 riders), B (race pack), C (normal ride), medians to `Saved/Perf/`. |
 | `perf_long_ride.sh` | 90-minute city ride with one `WL perf` line per minute, to find what grows over time. |
 
@@ -59,7 +61,8 @@ scripts as `blender -b --python-exit-code 1 --python Scripts/<name>.py -- --out 
    `import_assets.py` (all of `RawAssets/` → `/Game`), `setup_materials.py` (route materials; separate run
    because the Interchange import is async), `import_music.py` (music and ambient loops), `import_space_kit.py`,
    `make_space_textures.py` + `setup_space.py` (station world: sky with planet, deck, hull, models), `import_animals.py`, `import_scifi_kit.py`; last `share_textures.py` (69.8: identical
-   textures of several models become one, Fab models at most 2K; `WL_DRY=1` only reports).
+   textures of several models become one, Fab models at most 2K; `WL_DRY=1` only reports) and `set_material_usage.py` (116.3: instancing
+   and Nanite flags on the imported glTF material instances, without them the game draws them grey).
 6. **Maps**: `build_maps.py` builds `Menu` and the eleven world maps (the Sella Ronda into its plugin `Plugins/Worlds/Sella`; `world_path.py` knows where a map lives) and bakes their landscapes.
 7. **Menu photos**: `worldshots.sh` (4K shot per world, only for missing ones) → `import_worldshots.py`.
 
@@ -100,5 +103,6 @@ also connects to trainers natively over BLE (`WLBle*`) and ANT+ (`WLAnt*`).
 |---|---|
 | `package_mac.sh` | Build, cook, `Dist/Mac` and the DMG. |
 | `package_world.sh`, `world_package.py`, `templates/world_plugin/` | Package a downloadable world as a DLC plugin against a base release in `Releases/`. |
-| `make_demo_video.sh` | Demo video: scripted clips rendered headless, captioned and joined with ffmpeg. |
+| `content_package.py` | Content packs of the base package (130.4): package lists from `Content/` for the chunked cook, chunk settings for `package_mac.sh` and `windows.ps1 package`, `Dist/Content/<Id>/<version>/` with `index.json` (Mac) or `Dist\Content\windows/` (Windows; the platform token comes from the staging tree's `pakchunk0-<Platform>.pak`). |
+| `make_demo_video.sh` | Demo video to `Saved/Demo/wattlands-demo-v<version>-<lang>.mp4` (`DEMO_LANG=de` default, `en` English interface and captions): scripted clips rendered headless, captioned and joined with ffmpeg. |
 | `make_route_video.sh` | Film of one whole route, frames per distance. |

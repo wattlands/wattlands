@@ -266,6 +266,7 @@ namespace
 			{ TEXT("Anonyme Statistik"), TEXT("Anonymous statistics") },
 			{ TEXT("Neue Version {0} verfügbar"), TEXT("New version {0} available") },
 			{ TEXT("Download öffnen"), TEXT("Open download") },
+			{ TEXT("Version"), TEXT("Version") },
 			{ TEXT("Neue Version {0} verfügbar – im Hauptmenü „Download öffnen“"), TEXT("New version {0} available – “Open download” in the main menu") },
 			{ TEXT("Meldung"), TEXT("Message") },
 			{ TEXT("Links/rechts: ändern   Enter: umschalten   Mausrad/Bild: blättern   Esc/M: zurück"), TEXT("Left/right: change   Enter: toggle   Wheel/Page: scroll   Esc/M: back") },
@@ -429,6 +430,10 @@ namespace
 			{ TEXT("Gesperrt bis Level {0}"), TEXT("Locked until level {0}") },
 			{ TEXT("Enter: Welt laden"), TEXT("Enter: load world") },
 			{ TEXT("Enter: Strecke wählen"), TEXT("Enter: pick a route") },
+			// 130.6: optional world packs download on the world page
+			{ TEXT("Enter: laden"), TEXT("Enter: download") },
+			{ TEXT("Enter: erneut laden"), TEXT("Enter: try again") },
+			{ TEXT("{0}: im Weltmenü laden"), TEXT("{0}: download in the world menu") },
 			// 69.5: download worlds on the world page
 			{ TEXT("{0} · Enter: laden"), TEXT("{0} · Enter: download") },
 			{ TEXT("{0} · Enter: Update laden"), TEXT("{0} · Enter: download update") },
@@ -579,6 +584,12 @@ namespace
 			{ TEXT("Enter: zurück zum Hauptmenü"), TEXT("Enter: back to main menu") },
 			{ TEXT("   Esc/M: zurück"), TEXT("   Esc/M: back") },
 			{ TEXT("Lädt …"), TEXT("Loading …") },
+			// 130.3: the content pack gate before the menu
+			{ TEXT("Inhalte werden geladen"), TEXT("Loading content") },
+			{ TEXT("Inhalte konnten nicht geladen werden"), TEXT("Content could not be loaded") },
+			{ TEXT("Enter: erneut versuchen   Esc: beenden"), TEXT("Enter: try again   Esc: quit") },
+			{ TEXT("{0} / {1} MB"), TEXT("{0} / {1} MB") },
+			{ TEXT("{0} / {1} KB"), TEXT("{0} / {1} KB") },
 			// Key list
 			{ TEXT("Tasten"), TEXT("Keys") },
 			{ TEXT("Links/rechts: Spur und Abzweigung   Hoch/runter: Leistung   Bild auf/ab: Gang   Shift: bremsen"),

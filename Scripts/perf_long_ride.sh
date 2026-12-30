@@ -9,7 +9,7 @@
 # whole Alps decor set over a much longer course than the city); START_KM=9 starts at a kilometre mark
 #   MAP=Stelvio START_KM=9 MINUTES=5 ./Scripts/perf_long_ride.sh
 setopt pipefail
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MINUTES=${MINUTES:-90}   # the ride; the workout runs 105 min, the run ends -wlshot seconds after the start
 MAP=${MAP:-City}

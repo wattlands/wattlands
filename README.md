@@ -2,7 +2,7 @@
 
 *Deutsch: [README_de.md](README_de.md)*
 
-An indoor cycling simulator in Unreal Engine 5.8 (C++, no Blueprints), macOS first. You ride eleven generated
+An indoor cycling simulator in Unreal Engine 5.9 (C++, no Blueprints), macOS first. You ride eleven generated
 worlds — jungle, big city, Alps, Mediterranean coast, desert, ice, neon, space station, villages, Stelvio and
 Sella Ronda (a download world) — with a real landscape, Lumen lighting and CC0 models and textures from Poly Haven and ambientCG.
 Power comes from the keyboard or a smart trainer (Bluetooth FTMS or ANT+).
@@ -22,7 +22,7 @@ pipeline — is in [Docs/technik.md](Docs/technik.md). Players find the handbook
 
 ## Requirements
 
-- Unreal Engine 5.8 from the Epic Games Launcher in `/Users/Shared/Epic Games/UE_5.8`
+- Unreal Engine 5.9 from the Epic Games Launcher in `/Users/Shared/Epic Games/UE_5.9`
   (other location: set `UE_ROOT`)
 - Xcode with the Metal toolchain: `xcodebuild -downloadComponent MetalToolchain`
 - Blender (rider, bikes, figures and vehicles; without it there is no rider and no traffic, bikes stay simple shapes)
@@ -49,14 +49,14 @@ browser, put `human_base_meshes_bundle.blend` into `RawAssets/HumanBaseMeshes/` 
 If you only changed C++ code, building is enough (close the editor first):
 
 ```sh
-"/Users/Shared/Epic Games/UE_5.8/Engine/Build/BatchFiles/Mac/Build.sh" \
+"/Users/Shared/Epic Games/UE_5.9/Engine/Build/BatchFiles/Mac/Build.sh" \
   WattlandsEditor Mac Development -project="$PWD/Wattlands.uproject"
 ```
 
 To play, open `Wattlands.uproject` and press **Play** in the editor, or run it as a standalone game:
 
 ```sh
-"/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor" "$PWD/Wattlands.uproject" \
+"/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor" "$PWD/Wattlands.uproject" \
   /Game/Maps/City -game -DisablePython -windowed -ResX=1600 -ResY=900
 ```
 
@@ -78,7 +78,7 @@ route. On the first start it measures CPU and GPU and picks the detail level its
 
 | Key | Action |
 |---|---|
-| Up / Down | power (watts); in a workout with a trainer: shifts the FTP base by ±1 % (up to ±10 %) |
+| Up / Down | power (watts); in a workout with a trainer: shifts the FTP base by ±1 % (10–200 %) |
 | Left / Right | change lane; before a junction pick the way; with “Steering: By hand” (pause menu) they turn the handlebar |
 | Page Up / Down | virtual gear 1–12 (with a trainer) |
 | Shift (hold) | brake |
@@ -128,6 +128,18 @@ Scripts/.venv/bin/pip install openant && Scripts/.venv/bin/python Scripts/ant_br
 `Dist/wattlands-<version>-mac.dmg`: drag `Wattlands.app` onto `Applications`. It contains the app, the
 `/Applications` link, `CREDITS.md` and `NOTICES.txt`; the start script and the Python bridge stay in
 `Dist/Mac` for development. Every run mounts the image and checks app, link, version and signature.
+
+Since 1.5 the installer is small (~350 MB instead of 2.3 GB; the installed app takes ~760 MB because the
+engine and the compiled game are inside) and brings only the menu; the built-in worlds and the shared
+assets travel as 14 content packs in `Dist/Content` (~2 GB). The first start downloads the base
+installation from `https://wattlands.fun/content/` with a progress display on the loading screen (shared
+assets plus Jungle and City, 6 packs, ~1.7 GB) and needs internet once; later starts work offline, and a
+smaller app update only downloads packs whose content changed. The other eight worlds (Alps, Coast,
+Desert, Ice, Neon, Station, Villages, Stelvio, ~310 MB in total) download on demand in the world page:
+pick the world, press Enter, and the game installs its pack and mounts it. The packs
+stay in the sandbox container (`Saved/Content` under `~/Library/Containers/de.wattlands.Wattlands/Data/Library/Application Support/Epic/Wattlands/`).
+To publish, upload `Dist/Content/` as `content/` next to `worlds/` on the website: pak sets first,
+`index.json` last.
 
 The app is signed ad hoc and not notarized: on the first start close the warning, then System Settings → "Privacy & Security" → "Open Anyway". It runs in the sandbox;
 profile, rides and logs live in `~/Library/Containers/de.wattlands.Wattlands/Data/Library/`. The installer

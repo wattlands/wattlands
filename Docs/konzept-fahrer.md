@@ -292,10 +292,9 @@ weich überblendet:
   alle 10–15 min.
 - **Taste „Griff“ (L) und Chip:** schaltet Bremsgriffe → Oberlenker → Unterlenker (Zeitfahrrad:
   Basislenker ↔ Aero) und hält die Wahl für einige Minuten gegen die Automatik.
-- **Aero-Reichweite:** Die Erweiterung des Zeitfahrrads ist für diese Figur lang. Die Hand greift deshalb
-  am Schalter an der Spitze, und die Armauflage sitzt nur 2,1 cm über dem Vorbau: bei der ersten Auflage 4,6 cm
-  über dem Vorbau und 9,4 cm vor ihm reichte der Oberarm nicht, der Unterarm lag 5 cm in der Auflage. So landet
-  der Ellbogen 0,5 cm in der Auflage (Toleranz 1 cm), und die Aero-Haltung senkt den Rumpf auf 8°.
+- **Aero-Reichweite (128.3):** Der Rumpf liegt bei 19°, der Basislenker tiefer als früher. Die Armauflagen sitzen über
+  dem Basislenker und steigen mit dem Unterarm an, die Extensions enden 23 cm vor dem Lenker. So ist der Ellbogen rund
+  80° gebeugt. Vorher (8°, 37 cm lange Extensions, Auflage vor dem Lenker) waren die Arme mit 39° fast gestreckt.
 - **Hand am Schalter:** 97.3: der Zeigefinger 1,1 cm vor dem Schalterende; 97.5: 2 cm, hinter der Schaltwippe,
   die vorher durch den Handrücken stach, Fingerknöchel 23° statt 14° nach unten. 97.6: Die Wippe kommt am Ende
   des Schalters heraus statt in seiner Mitte. Dort lag sie auf Höhe des Daumens (0,3–0,5 cm über seiner Achse)
@@ -391,7 +390,7 @@ weich überblendet:
   | 1 | Daumen hoch (Anfeuern, echter Daumen) | R, Chip | ja |
   | 2 | Winken | G, Chip | ja |
   | 3 | Ellbogen (Vorbeiwinken, deutlich) | B, Chip | ja |
-  | 4 | Siegerpose: aufrichten, Arme im V, Kopf hoch, Treten stoppt | V, Chip; automatisch für den Führenden in den letzten 25 m, sonst an der Linie | ja |
+  | 4 | Siegerpose: aufrichten, Arme im V, Kopf hoch, Treten stoppt | V, Chip; automatisch für den Führenden 1,6 s vor der Linie (129.2), sonst an der Linie | ja |
   | 5 | Zeigen (Hinweis auf die Straße) | Chip | ja |
   | 6 | Trinken: freie Hand an den Oberlenker, Flasche aus dem Halter, Mundwinkel, 2–3 Schlucke, zurück; 6,5–9 s (97.2) | T, Chip; automatisch alle 4–8 min | nein, lokal per Seed |
   | 7 | Arme ausschütteln: ein Arm hängt und schüttelt 3–4 s, dann evtl. der andere | X, Chip; automatisch alle 5–10 min | nein, lokal per Seed |
@@ -403,7 +402,7 @@ weich überblendet:
 
 - **Siegerpose kurz halten:** Die ganze Siegerpose dauert < 4 s, weil die Ergebnisliste 4 s nach dem
   Ziel öffnet.
-- **Automatisch:** Trinken und Ausschütteln laufen nur sitzend, über 15 km/h, nicht in Aero, Tuck,
+- **Automatisch:** Trinken und Ausschütteln laufen nur sitzend, zwischen 6 und 45 km/h, unter 1,2 × FTP und nicht in Kurven (129.2), nicht im Tuck,
   Stopp oder Sprint, nicht im letzten Rennkilometer.
 - **Flasche:** Die Flasche gehört zum **Fahrer-Mesh** (`acc_bottle`). Der Löser setzt den Knochen
   während der Fahrt auf den Halter des Rads, beim Trinken in die Hand. Am Rad sitzt nur der Halter.

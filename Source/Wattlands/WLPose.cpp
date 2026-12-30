@@ -1,4 +1,5 @@
 #include "WLPose.h"
+#include "WLPhysics.h"
 #include "ReferenceSkeleton.h"
 #include "TwoBoneIK.h"
 
@@ -30,25 +31,28 @@ namespace WLPose
 		// joint is aimed at the bar in Solve (38.6), so its entry here only covers the two joints after it.
 		// 97.3: the bar rows wrap the fingers round the real bars: Wattlands.Pose.Fit measures every finger on every
 		// bike's bar under its own knuckle (WLBikeContacts FGrip::Fingers) and the old rows left them 1.5-3 cm off
-		// it; a bar the row does not fit adds FGrip::WrapDeg. ponytail: one row per hold for both figures, and every
-		// finger curls in the one plane square to the knuckle line, so the splayed little finger needs angles past a
-		// real hand's (140 at the knuckle round the time trial bars, 160 in its middle joint on the tops' bend) to
-		// reach the bar; the upgrade is aiming each phalanx tangent to the bar's outline at its own station, as the
-		// thumb's first joint is aimed. 97.5: the aero row follows the hand down the extension's bend, behind the
-		// shift paddle (ring 100 at the knuckle, little finger 128/78). 97.7: there the thumb's two outer joints bend
+		// it; a bar the row does not fit adds FGrip::WrapDeg. 128.2: the little finger is 4 cm shorter than the middle one and
+		// reaches less far round, so it closes by up to 75 degrees less than the ring finger; Solve turns it in beside that one
+		// first. ponytail: one row per hold for both figures, every finger in the one plane square to the knuckle line; the
+		// upgrade is aiming each phalanx tangent to the bar's outline at its own station. 97.5: the aero row follows the hand down the extension's bend, behind the
+		// shift paddle (ring 100 at the knuckle). 97.7: there the thumb's two outer joints bend
 		// the other way (negative): its first bone passes behind the steep end, and bent like the others they stood
 		// 2 cm off the bar into the air; bent forward they hook round the bar's inner side under the shifter
 		constexpr float Curl[6][5][3] = {
 			{ { 20, 25, 15 }, { 35, 40, 25 }, { 40, 45, 25 }, { 60, 70, 45 }, { 60, 70, 45 } }, // Hood
-			{ { 30, 30, 20 }, { 85, 50, 40 }, { 90, 45, 50 }, { 75, 50, 62 }, { 40, 35, 30 } }, // Flat
-			{ { 30, 30, 20 }, { 66, 80, 40 }, { 90, 55, 30 }, { 100, 50, 40 }, { 140, 60, 40 } }, // AeroEnd
-			{ { 30, 30, 20 }, { 85, 66, 38 }, { 90, 58, 45 }, { 80, 65, 55 }, { 120, 160, 45 } }, // Top
-			{ { 30, 30, 20 }, { 95, 60, 35 }, { 90, 55, 45 }, { 90, 60, 45 }, { 95, 35, 15 } }, // Drop
-			{ { 20, -35, -30 }, { 95, 70, 40 }, { 100, 65, 50 }, { 100, 60, 50 }, { 128, 78, 35 } }, // Aero
+			{ { 30, 30, 20 }, { 83, 50, 36 }, { 90, 45, 50 }, { 76, 61, 51 }, { 31, 28, 68 } }, // Flat
+			{ { 30, 30, 20 }, { 62, 76, 40 }, { 90, 55, 30 }, { 100, 50, 40 }, { 95, 30, 40 } }, // AeroEnd
+			{ { 30, 30, 20 }, { 85, 66, 38 }, { 90, 58, 45 }, { 80, 65, 55 }, { 20, 39, 67 } }, // Top
+			{ { 30, 30, 20 }, { 93, 60, 31 }, { 90, 55, 45 }, { 90, 60, 45 }, { 65, 45, 65 } }, // Drop
+			{ { 20, -35, -30 }, { 95, 70, 40 }, { 100, 65, 50 }, { 100, 60, 50 }, { 80, 35, 65 } }, // Aero
 		};
 
 		// 38.9: the fist of an action is deeper than the hood's grip. 97.3: the bar rows above wrap further at the
 		// knuckle; a fist closes tighter in the two joints after it (Wattlands.Pose.Fit: the thumb-up fist)
+		// 129.3: index and middle finger off the bar and on the brake lever, by kind of hold. The tops and the aero bars
+		// have none, there the hands change to the hoods or the base bar first (FStopClock::Hold). In the drops the lever is
+		// out of reach of a hand at the lower bend: it stays closed. ponytail: a hold further up the hook would reach it
+		constexpr float BrakeCurl[6][3] = { { 48.f, 52.f, 35.f }, { 38.f, 52.f, 38.f }, { 30.f, 50.f, 35.f }, {}, {}, {} };
 		constexpr float ActionCurl[3] = { 70.f, 85.f, 45.f };
 		// 97.2: round a 7.4 cm bottle: a finger of about 9 cm wraps some 110 degrees, the thumb lies along it
 		constexpr float BottleCurl[3] = { 40.f, 45.f, 30.f };
@@ -93,6 +97,20 @@ namespace WLPose
 		Rig.ClavicleR = Clavicle != Rig.Bones[Spine4] && Rig.Driven[Clavicle] < 0 ? Clavicle : INDEX_NONE;
 		const int32 Sit = Names.IndexOfByKey(FName(TEXT("ik_sit")));
 		Rig.SitBone = Sit != INDEX_NONE && Rig.Parent[Sit] == Rig.Bones[Pelvis] ? Sit : INDEX_NONE;
+		// 129.4: the helpers hang on the same parent as the bone they follow, so half its local turn is theirs
+		for (const TCHAR* Side : { TEXT("l"), TEXT("r") })
+		{
+			const TPair<const TCHAR*, const TCHAR*> Joints[] = { { TEXT("hip"), TEXT("thigh") }, { TEXT("knee"), TEXT("calf") }, { TEXT("shoulder"), TEXT("upperarm") } };
+			for (const auto& Pair : Joints)
+			{
+				const int32 Half = Names.IndexOfByKey(FName(FString::Printf(TEXT("%s_half_%s"), Pair.Key, Side)));
+				const int32 Of = Names.IndexOfByKey(FName(FString::Printf(TEXT("%s_%s"), Pair.Value, Side)));
+				if (Half != INDEX_NONE && Of != INDEX_NONE && Rig.Parent[Half] == Rig.Parent[Of])
+				{
+					Rig.Halves.Add({ Half, Of });
+				}
+			}
+		}
 		// 38.10: the bottle's bone is optional, like the accessories; the mesh carries it, the pose places it
 		const int32 Bottle = Names.IndexOfByKey(FName(TEXT("acc_bottle")));
 		Rig.BottleBone = Bottle != INDEX_NONE && Rig.Parent[Bottle] == Rig.Bones[Pelvis] ? Bottle : INDEX_NONE;
@@ -335,7 +353,7 @@ namespace WLPose
 	// The actions sit as offsets from the bar hand, so a shorter rider reaches them too: an absolute point
 	// that suits the road bike left the hand of the women's bike 23 cm short of its target
 	FActionPose ActionPose(EAction Action, const FVector& RightHand, const FVector& RightAlong,
-		const FVector& RightIn, float Time)
+		const FVector& RightIn, float Time, const FVector& Shoulder, float ArmCm)
 	{
 		FActionPose Out;
 		FActionArm& Right = Out.Arm[1];
@@ -356,12 +374,17 @@ namespace WLPose
 			Out.Fingers = EFingerPose::ThumbUp;
 			break;
 		case EAction::Wave:
-			Right.Hand = RightHand + FVector(-43.f, 8.f, 72.f + 8.f * FMath::Sin(Time * 9.f));
-			Right.Pole = Right.Hand + FVector(-25.f, 45.f, -35.f);
-			Right.Along = FVector(0.f, 0.f, 1.f); // fingers up
-			Right.In = FVector(0.f, 1.f, 0.f); // palm to the rider's right, outwards
+		{
+			// 129.2: the forearm swings from side to side about a resting elbow, the open palm forward; before, the whole
+			// arm pumped up and down
+			const float Swing = FMath::Sin(Time * 9.f);
+			Right.Hand = RightHand + FVector(-43.f, 12.f + 8.f * Swing, 72.f);
+			Right.Pole = RightHand + FVector(-68.f, 53.f, 37.f);
+			Right.Along = FVector(0.f, 0.35f * Swing, 1.f).GetSafeNormal(); // fingers up
+			Right.In = FVector(1.f, 0.f, 0.f);
 			Out.Fingers = EFingerPose::Open; // 54.6: flat along the hand, not the rest pose's relaxed curl
 			break;
+		}
 		case EAction::Elbow:
 			// The chicken wing: the hand comes in and up off the bar so the arm bends, and the pole throws
 			// the elbow far out to the side at shoulder height. With the hand on the bar the arm is nearly
@@ -371,15 +394,19 @@ namespace WLPose
 			break;
 		case EAction::Victory:
 		{
-			// Both arms up in a V, torso upright: the winner's pose, under four seconds (concept 3.10)
-			Right.Hand = RightHand + FVector(-52.f, 25.f, 86.f);
-			Right.Pole = Right.Hand + FVector(-57.f, 65.f, 51.f);
-			Right.Along = FVector(0.f, 0.f, 1.f);
+			// Both arms up in a V, torso upright: the winner's pose, under four seconds (concept 3.10). 129.2: the arms
+			// stretched from the shoulders, the chin up; bent at a right angle it read as "hands up"
+			const FVector V = FVector(0.12f, 0.55f, 0.83f).GetSafeNormal();
+			Right.Hand = Shoulder + 0.97f * ArmCm * V;
+			Right.Palm = Right.Hand + 4.f * V; // the hand carries on the line of the arm
+			Right.Pole = Shoulder + 0.5f * ArmCm * V + FVector(-20.f, 40.f, -10.f);
+			Right.Along = V;
+			Out.HeadPitch = FMath::DegreesToRadians(14.f);
 			Right.In = FVector(1.f, 0.f, 0.f); // palms forward, the backs of the hands to the camera behind
 			Out.Fingers = EFingerPose::Open; // 54.6: open palms, flat along the hand
 			FActionArm& Left = Out.Arm[0];
 			Left = { FVector(Right.Hand.X, -Right.Hand.Y, Right.Hand.Z), FVector(Right.Pole.X, -Right.Pole.Y, Right.Pole.Z),
-				Right.Along, FVector(1.f, 0.f, 0.f), true };
+				FVector(V.X, -V.Y, V.Z), FVector(1.f, 0.f, 0.f), true, FVector(Right.Palm.X, -Right.Palm.Y, Right.Palm.Z) };
 			Out.Upright = 1.f;
 			break;
 		}
@@ -399,6 +426,46 @@ namespace WLPose
 		return Out;
 	}
 
+	void ApplyAction(FInput& In, const FActionPose& Action, float W)
+	{
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const FActionArm& Arm = Action.Arm[i];
+			if (!Arm.bUsed)
+			{
+				continue;
+			}
+			// 38.9: the action carries its own hand frame. Blended in and out smoothly, the hand leaves the bar and takes
+			// it: knuckles up, palm away from the body
+			// The palm target goes where the hand goes, or to its own place
+			In.Grip[i] += (Arm.Palm.IsZero() ? Arm.Hand - In.Hand[i] : Arm.Palm - In.Grip[i]) * W;
+			const FVector Along = FMath::Lerp(In.GripAlong[i], Arm.Along, W);
+			if (!Along.IsNearlyZero())
+			{
+				In.GripAlong[i] = Along.GetSafeNormal();
+			}
+			In.GripIn[i] = FMath::Lerp(In.GripIn[i], Arm.In, W);
+			In.ThumbRound[i] *= 1.f - W; // 97.7: off the bar the thumb is aimed like any other hand's
+			// A named finger pose (thumb up, pointing index) closes the other fingers; the bar lets go
+			In.Fingers[i] = Action.Fingers;
+			In.FingerWeight[i] = Action.Fingers == EFingerPose::Auto ? 1.f - W : W;
+			In.Hand[i] = FMath::Lerp(In.Hand[i], Arm.Hand, W);
+			In.ArmPole[i] = FMath::Lerp(In.ArmPole[i], Arm.Pole, W);
+		}
+		// The winner sits up while the arms go to the V
+		In.TorsoPitch = FMath::Lerp(In.TorsoPitch, FMath::DegreesToRadians(VictoryPitchDeg), Action.Upright * W);
+		In.HeadPitch += Action.HeadPitch * W;
+	}
+
+	FVector VictoryShoulder(const FRig& Rig, const FInput& Riding, TArray<FTransform>& Local, TArray<FTransform>& Bike)
+	{
+		FInput Up = Riding;
+		Up.TorsoPitch = FMath::DegreesToRadians(VictoryPitchDeg);
+		Up.TorsoRoll = 0.f; // the arms mirror about the centre line
+		Solve(Rig, Up, Local, Bike);
+		return Bike[Rig.Bones[UpperR]].GetLocation();
+	}
+
 	int32 GripRule(WLBikeContacts::EGripPose Kind, float SpeedKmh, float GradePercent, float Watts, float FtpW, bool bStanding)
 	{
 		switch (Kind)
@@ -407,6 +474,10 @@ namespace WLPose
 			if (bStanding && Watts >= 1.6f * FtpW)
 			{
 				return 2; // sprint out of the saddle: the drops
+			}
+			if (bStanding)
+			{
+				return 0; // 129.2: climbing out of the saddle: the hoods
 			}
 			if (!bStanding && SpeedKmh >= 45.f && GradePercent < -1.f)
 			{
@@ -437,21 +508,22 @@ namespace WLPose
 	void FGripClock::Seed(int32 Seed, int32 Count)
 	{
 		Rng.Initialize(Seed);
-		Habit = Rng.RandRange(0, FMath::Max(0, Count - 1));
-		HabitLeft = GripInterval(Rng.FRand());
+		// 129.2: a road cyclist rides on the hoods most of the time: three of four riders start there, and the other
+		// holds last a third as long (Tick), about 75 % of a calm ride
+		Habit = Count <= 1 || Rng.FRand() < 0.75f ? 0 : Rng.RandRange(1, Count - 1);
+		HabitLeft = HabitSeconds();
 		bSeeded = true;
 	}
 
-	void FGripClock::Tick(float DeltaSeconds, int32 Rule, int32 Count)
+	void FGripClock::Tick(float DeltaSeconds, int32 Rule, int32 Count, bool bNow)
 	{
 		HabitLeft -= DeltaSeconds;
 		if (HabitLeft <= 0.f)
 		{
-			// The new habit is always another hold: a change on a calm ride should be visible, and on a
-			// three-pose bike the dice among the other two still reaches tops and drops
-			const int32 Next = Rng.RandRange(0, FMath::Max(0, Count - 2));
-			Habit = Count <= 1 ? 0 : (Next + (Next >= Habit ? 1 : 0));
-			HabitLeft = GripInterval(Rng.FRand());
+			// The new habit is always another hold: a change on a calm ride should be visible. 129.2: from the hoods to
+			// one of the others and back
+			Habit = Count <= 1 || Habit != 0 ? 0 : Rng.RandRange(1, Count - 1);
+			HabitLeft = HabitSeconds();
 		}
 		ChoiceLeft = FMath::Max(0.f, ChoiceLeft - DeltaSeconds);
 		const int32 Target = Rule >= 0 ? FMath::Min(Rule, Count - 1) : FMath::Min(Habit, Count - 1);
@@ -462,23 +534,99 @@ namespace WLPose
 			Dwell = 0.f;
 		}
 		Dwell = Target == Pose ? 0.f : Dwell + DeltaSeconds;
-		if (ChoiceLeft <= 0.f && Target != Pose && Dwell >= DwellSeconds)
+		// 129.3: braking gives no dwell in which a running change could end, so a third hold waits for it here
+		if (Target != Pose && ((bNow && (Blend >= 1.f || Target == From)) || (ChoiceLeft <= 0.f && Dwell >= DwellSeconds)))
 		{
-			From = Pose;
-			Pose = Target;
-			Blend = 0.f;
-			Dwell = 0.f;
+			GoTo(Target);
+			ChoiceLeft = 0.f;
 		}
 		Blend = FMath::Min(1.f, Blend + DeltaSeconds / BlendSeconds);
 	}
 
+	float FGripClock::HabitSeconds()
+	{
+		return GripInterval(Rng.FRand()) * (Habit == 0 ? 1.f : 1.f / 3.f);
+	}
+
+	void FGripClock::GoTo(int32 Target)
+	{
+		// 128.1: back to the hold the hands are just leaving: turn round where they are, a fresh blend starts at the bar.
+		// ponytail: a third hold chosen half way still starts at Pose; blend from the solved hands if that shows
+		const bool bBack = From == Target && Blend < 1.f;
+		bLeftFirst = bBack && !bLeftFirst;
+		Blend = bBack ? 1.f - Blend : 0.f;
+		From = Pose;
+		Pose = Target;
+		Dwell = 0.f;
+	}
+
+	void FGripClock::Lend(bool bNow)
+	{
+		if (bNow && !bLent)
+		{
+			LentFrom = Pose;
+			LentChoice = ChoiceLeft;
+		}
+		else if (!bNow && bLent && LentChoice > 0.f)
+		{
+			if (Pose != LentFrom)
+			{
+				GoTo(LentFrom);
+			}
+			ChoiceLeft = LentChoice;
+		}
+		bLent = bNow;
+	}
+
 	void FGripClock::Choose(int32 Count)
 	{
-		From = Pose;
-		Pose = GripNext(Pose, Count);
-		Blend = 0.f;
+		if (bLent)
+		{
+			LentFrom = GripNext(LentFrom, Count);
+			LentChoice = ChoiceSeconds;
+			return;
+		}
+		GoTo(GripNext(Pose, Count));
 		ChoiceLeft = ChoiceSeconds;
-		Dwell = 0.f;
+	}
+
+	void FStopClock::Tick(float DeltaSeconds, const FRide& Ride, int32 StandSide, float& CrankAngle)
+	{
+		// The concept's threshold: below 0.3 m/s without power and cadence
+		bStopped = Ride.bNoPush && Ride.SpeedMps < 0.3f;
+		// The slowing down announces the stop, so a relay rider shows it too (slower filter for the steps in its speed)
+		const float Slowing = DeltaSeconds > 0.f ? FMath::Clamp((LastSpeedMps - Ride.SpeedMps) / DeltaSeconds, -10.f, 10.f) : 0.f;
+		LastSpeedMps = Ride.SpeedMps;
+		SlowingMps2 = FMath::FInterpTo(SlowingMps2, Slowing, DeltaSeconds, Ride.bRemote ? 2.f : 8.f);
+		// Slowing down for a bend is no stop, and there the inner pedal has to stay up
+		bAhead = Ride.bNoPush && !Ride.bForBend && FMath::Abs(Ride.LeanDeg) < 4.f && SlowingMps2 > 0.4f && Ride.SpeedMps < 1.3f * SlowingMps2;
+		// A ramp slows the bike without any brake
+		const float Braked = SlowingMps2 - FMath::Max(0.f, 9.81f * Ride.GradePercent / 100.f);
+		Brake = FMath::FInterpTo(Brake, Ride.SpeedMps > 0.5f && (Ride.bBrakeKey || Braked > 1.5f) ? 1.f : 0.f, DeltaSeconds, 8.f);
+		const float Target = Stop < 0.6f ? StopCrankAngle(StandSide) : WaitCrankAngle(StandSide);
+		// The foot leaves the pedal once that one is down
+		const bool bPedalDown = Ride.bPinned || Stop > StopReady + 0.01f || FMath::Abs(FMath::FindDeltaAngleRadians(CrankAngle, Target)) < 0.5f;
+		const float Goal = bStopped && bPedalDown ? 1.f : bStopped || bAhead ? StopReady : 0.f;
+		Stop = FMath::FInterpConstantTo(Stop, Goal, DeltaSeconds, 0.75f);
+		// Setting off: the foot stands on the road, the bike rolls on; a start broken off takes the foot along to the bike
+		TravelCm = Stop <= StopReady ? 0.f : bStopped ? FMath::FInterpConstantTo(TravelCm, 0.f, DeltaSeconds, 60.f)
+			: FMath::Min(35.f, TravelCm + Ride.SpeedMps * 100.f * DeltaSeconds);
+		// The pedal goes down only without a push; with one the crank turns with the pedal stroke
+		if ((bStopped || bAhead) && !Ride.bPinned)
+		{
+			CrankAngle += FMath::Clamp(FMath::FindDeltaAngleRadians(CrankAngle, Target), -3.f * DeltaSeconds, 3.f * DeltaSeconds);
+		}
+	}
+
+	int32 FStopClock::Hold(WLBikeContacts::EGripPose Kind, const FGripClock& Grip) const
+	{
+		const bool bStops = bAhead || Stop > 0.f;
+		if (Brake <= 0.5f && !bStops)
+		{
+			return -1;
+		}
+		const bool bDrops = Kind == WLBikeContacts::EGripPose::Hood && (Grip.Pose == 2 || (Grip.From == 2 && Grip.Blend < 1.f));
+		return bDrops && !bStops ? 2 : 0;
 	}
 
 	FInput Seated(const FRig& Rig, const WLBikeContacts::FBike& Bike, float CrankAngle, float SteerDeg, int32 Pose)
@@ -502,17 +650,18 @@ namespace WLPose
 			for (int32 j = 0; j < 3; ++j)
 			{
 				// 97.3 review: this bike's bar adds its own wrap to the hold's row in the joints past the knuckle
-				In.GripCurl[f][j] = Curl[uint8(G.Pose)][f][j] + (f > 0 && j > 0 ? G.WrapDeg : 0.f);
+				In.GripCurl[0][f][j] = In.GripCurl[1][f][j] = Curl[uint8(G.Pose)][f][j] + (f > 0 && j > 0 ? G.WrapDeg : 0.f);
 			}
 		}
 		// The ball sits over the axle, the ankle behind and above it at the foot's own length
 		const float Foot = Rig.RefLocal[Rig.Bones[BallL]].GetTranslation().Size();
-		const float Down = FMath::DegreesToRadians(WLBikeContacts::FootDownDeg);
 		for (int32 i = 0; i < 2; ++i)
 		{
 			const float Y = i ? 1.f : -1.f;
 			const FVector Axle = PedalAxle(CrankAngle, i);
-			In.Ball[i] = FVector(Axle.X, Y * WLBikeContacts::FootY, Axle.Z + WLBikeContacts::BallUp);
+			const float Tilt = FMath::DegreesToRadians(FootTiltDeg(CrankAngle, i)); // 129.3: about the axle
+			const float Down = FMath::DegreesToRadians(WLBikeContacts::FootDownDeg) + Tilt;
+			In.Ball[i] = FVector(Axle.X, Y * WLBikeContacts::FootY, Axle.Z) + WLBikeContacts::BallUp * FVector(FMath::Sin(Tilt), 0.f, FMath::Cos(Tilt));
 			In.Ankle[i] = In.Ball[i] + Foot * FVector(-FMath::Cos(Down), 0.f, FMath::Sin(Down));
 			In.KneePole[i] = In.Hip + FVector(60.f, 12.f * Y, -10.f);
 			// Elbows out and down. The grip frame sits on the bar; the wrist target is a fallback for a rig
@@ -540,6 +689,9 @@ namespace WLPose
 		FInput In = To;
 		In.TorsoPitch = FMath::Lerp(From.TorsoPitch, To.TorsoPitch, Alpha); // the aero hold lies lower
 		In.TorsoRoll = FMath::Lerp(From.TorsoRoll, To.TorsoRoll, Alpha);
+		In.HeadPitch = FMath::Lerp(From.HeadPitch, To.HeadPitch, Alpha);
+		In.HeadYaw = FMath::Lerp(From.HeadYaw, To.HeadYaw, Alpha);
+		In.HeadRoll = FMath::Lerp(From.HeadRoll, To.HeadRoll, Alpha);
 		// 38.8: stopping and starting move the pelvis and both legs as well
 		In.Hip = FMath::Lerp(From.Hip, To.Hip, Alpha);
 		In.Sit = FMath::Lerp(From.Sit, To.Sit, Alpha);
@@ -555,11 +707,23 @@ namespace WLPose
 			In.Ball[i] = FMath::Lerp(From.Ball[i], To.Ball[i], Alpha);
 			In.Ankle[i] = FMath::Lerp(From.Ankle[i], To.Ankle[i], Alpha);
 			In.KneePole[i] = FMath::Lerp(From.KneePole[i], To.KneePole[i], Alpha);
+			In.FootRot[i] = To.FootFlat[i] > 0.f ? To.FootRot[i] : From.FootRot[i];
+			In.FootFlat[i] = FMath::Lerp(From.FootFlat[i], To.FootFlat[i], Alpha);
 			// A named finger pose is discrete; the blend progress is its weight, so Solve bends from the
 			// grip's curl towards the action's instead of snapping to it (AWLBike::UpdatePose does the same)
 			In.Fingers[i] = Alpha > 0.f ? To.Fingers[i] : From.Fingers[i];
 			In.FingerWeight[i] = In.Fingers[i] != EFingerPose::Auto && In.Fingers[i] != From.Fingers[i]
 				? Alpha : FMath::Lerp(From.FingerWeight[i], To.FingerWeight[i], Alpha);
+			// 129.2: from one gesture's fingers to another's by way of the grip's curl, where a named pose has the weight 0
+			// and Auto 1: a direct change would snap
+			auto Closed = [](EFingerPose P) { return P == EFingerPose::Auto ? 1.f : 0.f; };
+			if (From.Fingers[i] != To.Fingers[i] && !FMath::IsNearlyEqual(From.FingerWeight[i], Closed(From.Fingers[i]), 1e-3f))
+			{
+				const bool bFirst = Alpha < 0.5f;
+				In.Fingers[i] = bFirst ? From.Fingers[i] : To.Fingers[i];
+				In.FingerWeight[i] = bFirst ? FMath::Lerp(From.FingerWeight[i], Closed(From.Fingers[i]), 2.f * Alpha)
+					: FMath::Lerp(Closed(To.Fingers[i]), To.FingerWeight[i], 2.f * Alpha - 1.f);
+			}
 		}
 		// 97.3 review: the holds' finger rows lie up to 90 degrees apart (hood to tops), so the fingers glide with
 		// the palm instead of snapping to the new hold in the first frame
@@ -567,10 +731,129 @@ namespace WLPose
 		{
 			for (int32 j = 0; j < 3; ++j)
 			{
-				In.GripCurl[f][j] = FMath::Lerp(From.GripCurl[f][j], To.GripCurl[f][j], Alpha);
+				for (int32 i = 0; i < 2; ++i)
+				{
+					In.GripCurl[i][f][j] = FMath::Lerp(From.GripCurl[i][f][j], To.GripCurl[i][f][j], Alpha);
+				}
 			}
 		}
 		return In;
+	}
+
+	FInput ChangeHold(const FInput& From, const FInput& To, float Progress, bool bLeftFirst)
+	{
+		constexpr float Way = 0.72f; // of the change each hand takes; the second starts 0.25 s later
+		constexpr float LiftCm = 4.5f;
+		FInput In = Blend(From, To, FMath::SmoothStep(0.f, 1.f, Progress));
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const float Start = (i == 0) == bLeftFirst ? 0.f : 1.f - Way;
+			const float A = FMath::SmoothStep(0.f, 1.f, (Progress - Start) / Way);
+			const float Off = FMath::Sin(UE_PI * A); // off the bar: 0..1..0
+			const FInput Hand = Blend(From, To, A);
+			// Away from the bar: against the palm, and up over it
+			const FVector Lift = (FVector(0.f, 0.f, 0.6f) - Hand.GripIn[i].GetSafeNormal()).GetSafeNormal() * LiftCm * Off;
+			In.Hand[i] = Hand.Hand[i] + Lift;
+			In.Grip[i] = Hand.Grip[i] + Lift;
+			In.ArmPole[i] = Hand.ArmPole[i];
+			In.GripAlong[i] = Hand.GripAlong[i];
+			In.GripIn[i] = Hand.GripIn[i];
+			In.ThumbRound[i] = Hand.ThumbRound[i];
+			for (int32 f = 0; f < 5; ++f)
+			{
+				for (int32 j = 0; j < 3; ++j)
+				{
+					In.GripCurl[i][f][j] = Hand.GripCurl[i][f][j] * (1.f - 0.6f * Off);
+				}
+			}
+		}
+		return In;
+	}
+
+	namespace
+	{
+		FQuat SpineTurn(int32 Bone, float Pitch, float Roll)
+		{
+			return FQuat(FVector::YAxisVector, Pitch * SpineWeight[Bone]) * FQuat(FVector::XAxisVector, Roll * SpineWeight[Bone]);
+		}
+
+		FTransform RestInBike(const FRig& Rig, int32 Bone)
+		{
+			FTransform T = Rig.RefLocal[Bone];
+			for (int32 p = Rig.Parent[Bone]; p >= 0; p = Rig.Parent[p])
+			{
+				T = T * Rig.RefLocal[p];
+			}
+			return T * MeshToBike();
+		}
+
+		// 128.1: the pelvis for a middle of the hip joints. The bone itself sits 8 cm ahead of the joints on the male
+		// figure and on them on the female, so a pose given at the bone put the two on the bike differently
+		FTransform PelvisFor(const FRig& Rig, const FVector& HipMid, float Pitch, float Roll)
+		{
+			const FVector Mid = 0.5f * (Rig.RefLocal[Rig.Bones[ThighL]].GetTranslation() + Rig.RefLocal[Rig.Bones[ThighR]].GetTranslation());
+			FTransform T = RestInBike(Rig, Rig.Bones[Pelvis]);
+			T.SetRotation(SpineTurn(0, Pitch, Roll) * T.GetRotation());
+			T.SetLocation(HipMid - T.TransformVector(Mid));
+			return T;
+		}
+
+		// 128.1: the pitch at which the arms just reach their grips with a soft elbow, between Upright and flat. A
+		// fixed angle per state left the hands up to 13 cm over the drops and 34 cm off the aero bars
+		float ReachPitch(const FRig& Rig, const FInput& In, const FVector& HipMid, float Upright)
+		{
+			constexpr float Reach = 0.98f; // of the straight arm: a soft elbow
+			TArray<int32, TInlineAllocator<8>> Chain[2]; // spine to shoulder, the shoulder first
+			for (int32 i = 0; i < 2; ++i)
+			{
+				for (int32 b = Rig.Bones[UpperL + i]; b != INDEX_NONE && b != Rig.Bones[Pelvis]; b = Rig.Parent[b])
+				{
+					Chain[i].Add(b);
+				}
+			}
+			auto Reaches = [&](float Pitch)
+			{
+				const FTransform Hips = PelvisFor(Rig, HipMid, Pitch, In.TorsoRoll);
+				for (int32 i = 0; i < 2; ++i)
+				{
+					FTransform T = Hips;
+					for (int32 k = Chain[i].Num() - 1; k >= 0; --k)
+					{
+						const int32 Bone = Chain[i][k];
+						T = Rig.RefLocal[Bone] * T;
+						if (Rig.Driven[Bone] >= Spine1 && Rig.Driven[Bone] <= Spine4)
+						{
+							T.SetRotation(SpineTurn(Rig.Driven[Bone] - Pelvis, Pitch, In.TorsoRoll) * T.GetRotation());
+						}
+					}
+					if (FVector::Dist(T.GetLocation(), In.Hand[i]) > Reach * ArmLength(Rig))
+					{
+						return false;
+					}
+				}
+				return true;
+			};
+			float Lo = Upright, Hi = FMath::DegreesToRadians((TorsoSteps - 1) * TorsoStep);
+			if (Reaches(Lo))
+			{
+				return Lo;
+			}
+			for (int32 k = 0; k < 12; ++k)
+			{
+				const float Mid = 0.5f * (Lo + Hi);
+				(Reaches(Mid) ? Hi : Lo) = Mid;
+			}
+			return Hi;
+		}
+
+		// Off the saddle: hip joints at HipMid, the torso down to where the hands reach
+		void OffSaddle(const FRig& Rig, FInput& In, const FVector& HipMid, float Upright)
+		{
+			In.TorsoPitch = ReachPitch(Rig, In, HipMid, Upright);
+			In.Hip = PelvisFor(Rig, HipMid, In.TorsoPitch, In.TorsoRoll).GetLocation();
+			In.Sit = In.Hip;
+			In.SitAlpha = 0.f;
+		}
 	}
 
 	FInput Stopped(const FRig& Rig, const WLBikeContacts::FBike& Bike, int32 StandSide, float CrankAngle, float SteerDeg, int32 Pose)
@@ -578,28 +861,114 @@ namespace WLPose
 		FInput In = Seated(Rig, Bike, CrankAngle, SteerDeg, Pose);
 		const int32 S = FMath::Clamp(StandSide, 0, 1);
 		const float Y = S ? 1.f : -1.f;
-		// Upright over the bar, the weight on the stand leg
-		In.TorsoPitch = PitchFor(Rig, 66.f);
-		In.TorsoRoll = 0.f;
-		// The free foot lands beside the bottom bracket, the sole flat on the road: the ball a little above the
-		// ground, the ankle behind and above it. 97.8: 10 cm clear of the pedal line, or the stand leg looked
-		// like it would topple the rider into the bike
-		const float Foot = Rig.RefLocal[Rig.Bones[BallL]].GetTranslation().Size();
-		const float Down = FMath::DegreesToRadians(15.f);
-		In.Ball[S] = FVector(2.f, Y * (WLBikeContacts::FootY + 15.f), 3.f);
-		In.Ankle[S] = In.Ball[S] + Foot * FVector(-FMath::Cos(Down), 0.f, FMath::Sin(Down));
-		// The pelvis leaves the saddle forward over the top tube and drops until the stand leg just carries it
-		const float Thigh = Rig.RefLocal[Rig.Bones[CalfL]].GetTranslation().Size();
-		const float Calf = Rig.RefLocal[Rig.Bones[FootL]].GetTranslation().Size();
-		In.Hip = In.Ankle[S] + FVector(0.05f, -Y * 0.07f, 1.f).GetSafeNormal() * (0.95f * (Thigh + Calf));
-		In.Sit = In.Hip;
-		In.SitAlpha = 0.f;
+		// 128.1: the bike leans towards the stand foot (AWLBike::TickPosture), the road does not: the shoe is placed on
+		// the road as it stands in the reference pose and turned back into the leaning bike. Placed in bike space the
+		// lean pressed the sole 2-7 cm into the asphalt and rolled it onto its outer edge.
+		// 97.8: 10 cm clear of the pedal line, or the stand leg looked like it would topple the rider into the bike
+		const float LeanDeg = WLPhysics::StopLeanDeg(1.f, S);
+		const FQuat ToBike = FRotator(0.f, 0.f, LeanDeg).Quaternion().Inverse();
+		const FTransform FootRest = RestInBike(Rig, Rig.Bones[FootL + S]);
+		const FVector BallRest = RestInBike(Rig, Rig.Bones[BallL + S]).GetLocation();
+		const FVector Ball(2.f, Y * (WLBikeContacts::FootY + 15.f), BallRest.Z);
+		In.Ball[S] = ToBike.RotateVector(Ball);
+		In.Ankle[S] = ToBike.RotateVector(Ball + FootRest.GetLocation() - BallRest);
+		In.FootRot[S] = ToBike * FootRest.GetRotation();
+		In.FootFlat[S] = 1.f;
+		// Astride: the hips over the top tube, so the clipped leg goes down its own side of the frame, and as high as
+		// the nearly straight stand leg carries them (measured against the frames: further forward or to the side the
+		// thighs went up to 6 cm into the top tube). The torso stays upright in the leaning bike
+		In.TorsoRoll = FMath::DegreesToRadians(LeanDeg);
+		const float Leg = 0.99f * (Rig.RefLocal[Rig.Bones[CalfL]].GetTranslation().Size() + Rig.RefLocal[Rig.Bones[FootL]].GetTranslation().Size());
+		FVector HipMid(2.f, Y, 0.f);
+		const FVector Joint = PelvisFor(Rig, HipMid, 0.f, In.TorsoRoll).TransformPosition(Rig.RefLocal[Rig.Bones[ThighL + S]].GetTranslation());
+		HipMid.Z = In.Ankle[S].Z - Joint.Z + FMath::Sqrt(FMath::Max(1.f, FMath::Square(Leg) - (Joint - In.Ankle[S]).SizeSquared2D()));
+		OffSaddle(Rig, In, HipMid, PitchFor(Rig, 78.f));
 		for (int32 i = 0; i < 2; ++i)
 		{
-			In.KneePole[i] = In.Hip + FVector(60.f, 12.f * (i ? 1.f : -1.f), -10.f);
+			In.KneePole[i] = HipMid + FVector(60.f, i ? 30.f : -30.f, -10.f);
 		}
 		In.KneePole[S] = In.Ankle[S] + FVector(60.f, Y * 6.f, 10.f);
 		return In;
+	}
+
+	FInput Riding(const FRig& Rig, const WLBikeContacts::FBike& Bike, float CrankAngle, float SteerDeg, int32 Pose,
+		const FPosture& P)
+	{
+		const float Sway = FMath::Sin(CrankAngle);
+		FInput In = Seated(Rig, Bike, CrankAngle, SteerDeg, Pose);
+		// Effort lowers the bike's torso angle a little. 128.1: 1.5 degrees; 4 bent the elbows from 28 to 50 at threshold
+		In.TorsoPitch = PitchFor(Rig, PoseTorsoDeg(Bike, Pose) - 1.5f * FMath::Min(P.Effort, 1.f)
+			+ FMath::Min(P.TorsoDeg, 1.f)); // more upright than that and the arms no longer reach
+		if (P.Tuck > 0.f)
+		{
+			// The tuck slides back on the saddle, flat, the hands on the tops beside the stem (128.1: they were moved
+			// 10 cm outwards, off the bar)
+			FInput Low = Seated(Rig, Bike, CrankAngle, SteerDeg, GripKind(Bike) == WLBikeContacts::EGripPose::Hood ? 1 : Pose);
+			Low.Sit.X -= 3.f;
+			Low.TorsoPitch = FMath::DegreesToRadians(88.f);
+			In = Blend(In, Low, P.Tuck);
+		}
+		// Seated the pelvis rocks only slightly, otherwise the figure looks like a metronome
+		In.Sit += FVector(0.f, 0.35f * Sway, 0.2f * FMath::Sin(2.f * CrankAngle));
+		// 129.2: breathing out lowers the chest (never lifts it over the hold's angle, or the arms would not reach), and a
+		// coasting rider moves on the saddle
+		const float Breath = FMath::DegreesToRadians(FMath::Lerp(0.7f, 1.6f, FMath::Min(P.Effort, 1.f))) * P.Breath;
+		In.TorsoPitch += Breath;
+		In.Sit.Y += 1.2f * P.Shift;
+		In.TorsoRoll = FMath::DegreesToRadians(0.6f) * Sway + FMath::DegreesToRadians(1.5f) * P.Shift;
+		In.HeadYaw = P.HeadYaw;
+		In.HeadRoll = P.HeadRoll;
+		if (P.Stand > 0.f)
+		{
+			// Out of the saddle the hips go forward and up over the bottom bracket and sway with the pedal stroke, low
+			// enough that the knee keeps a bend at the bottom (128.1: 10 cm higher the foot left the pedal)
+			FInput Up = In;
+			const FVector HipMid(2.f, 4.f * Sway, 104.f);
+			// 129.2: the bike rocks away from the pushing leg under a body that stays upright, so the torso rolls against it
+			Up.TorsoRoll = FMath::DegreesToRadians(-2.f) * Sway;
+			OffSaddle(Rig, Up, HipMid, FMath::DegreesToRadians(15.f));
+			Up.TorsoPitch += 0.3f * Breath; // the arms carry the chest here
+			for (int32 i = 0; i < 2; ++i)
+			{
+				Up.KneePole[i] = HipMid + FVector(60.f, i ? 12.f : -12.f, -10.f);
+			}
+			In = Blend(In, Up, P.Stand);
+		}
+		const float Brake = P.Brake * (1.f - P.Tuck); // tucked, the hands are at the stem
+		if (Brake > 0.f)
+		{
+			const float* Pull = BrakeCurl[uint8(WLBikeContacts::Grips[PoseGrip(Bike, Pose)].Pose)];
+			for (int32 i = 0; i < 2 && Pull[0] > 0.f; ++i)
+			{
+				for (int32 f = 1; f < 3; ++f)
+				{
+					for (int32 j = 0; j < 3; ++j)
+					{
+						In.GripCurl[i][f][j] = FMath::Lerp(In.GripCurl[i][f][j], Pull[j], Brake);
+					}
+				}
+			}
+		}
+		// 38.8: stopped, the rider leaves the saddle and stands over the bike with a foot on the road
+		if (P.Stop <= 0.f)
+		{
+			return In;
+		}
+		FInput Astride = Stopped(Rig, Bike, P.StandSide, CrankAngle, SteerDeg, Pose);
+		Astride.TorsoPitch += Breath;
+		Astride.HeadYaw = P.HeadYaw;
+		Astride.HeadRoll = P.HeadRoll;
+		FInput Out = Blend(Astride, In, 1.f - StopPhase(P.Stop, 0.f, 0.6f));
+		// 129.3: the stand foot on its own clock, in an arc out and over the pedal
+		const int32 S = FMath::Clamp(P.StandSide, 0, 1);
+		const float Foot = StopPhase(P.Stop, StopReady, 1.f);
+		const float Off = FMath::Sin(UE_PI * Foot);
+		const FVector Shift = FVector(-FMath::Clamp(P.PushBackCm, 0.f, 35.f) * Foot, 0.f, 0.f) + Off * FVector(0.f, S ? 4.f : -4.f, 4.f);
+		Out.Ball[S] = FMath::Lerp(In.Ball[S], Astride.Ball[S], Foot) + Shift;
+		Out.Ankle[S] = FMath::Lerp(In.Ankle[S], Astride.Ankle[S], Foot) + Shift;
+		Out.KneePole[S] = FMath::Lerp(In.KneePole[S], Astride.KneePole[S], Foot);
+		Out.FootFlat[S] = Foot;
+		return Out;
 	}
 
 	bool Solve(const FRig& Rig, const FInput& In, TArray<FTransform>& OutLocal, TArray<FTransform>& OutBike)
@@ -639,7 +1008,6 @@ namespace WLPose
 			Rotate(i, FQuat::FindBetweenVectors(From - Root, Target - Root));
 		};
 		const FVector Side = FVector::YAxisVector;
-		const FVector Forward = FVector::XAxisVector;
 		FVector Tip[4]; // where the hand or ankle has to land: arm left, arm right, leg left, leg right
 		auto Limb = [&](int32 i, EBone Lower, EBone End, const FVector& Target, const FVector& Pole, int32 Chain)
 		{
@@ -669,8 +1037,7 @@ namespace WLPose
 			{
 			case Pelvis: case Spine1: case Spine2: case Spine3: case Spine4:
 			{
-				const float W = SpineWeight[Bone - Pelvis];
-				Rotate(i, FQuat(Side, In.TorsoPitch * W) * FQuat(Forward, In.TorsoRoll * W));
+				Rotate(i, SpineTurn(Bone - Pelvis, In.TorsoPitch, In.TorsoRoll));
 				if (Bone == Pelvis)
 				{
 					// 38.4: seated the pelvis goes where its ik_sit lands on the saddle, standing on the hip point
@@ -682,7 +1049,9 @@ namespace WLPose
 			}
 			case Neck: case Head:
 				// 97.2: the head's own tilt (the drink) is split over the two bones
-				Rotate(i, FQuat(Side, -(In.TorsoPitch * HeadCounter + 0.5f * In.HeadPitch)));
+				// 129.2: and so are its turn to the side and its tilt
+				Rotate(i, FQuat(FVector::ZAxisVector, 0.5f * In.HeadYaw) * FQuat(FVector::XAxisVector, 0.5f * In.HeadRoll)
+					* FQuat(Side, -(In.TorsoPitch * HeadCounter + 0.5f * In.HeadPitch)));
 				break;
 			case UpperL: case UpperR:
 				Limb(i, Bone == UpperL ? LowerL : LowerR, Bone == UpperL ? HandL : HandR, In.Hand[Bone - UpperL], In.ArmPole[Bone - UpperL], Bone - UpperL);
@@ -698,6 +1067,10 @@ namespace WLPose
 				break;
 			case FootL: case FootR:
 				Aim(i, ChildAt(i, Bone == FootL ? BallL : BallR), In.Ball[Bone - FootL]);
+				if (In.FootFlat[Bone - FootL] > 0.f)
+				{
+					OutBike[i].SetRotation(FQuat::Slerp(OutBike[i].GetRotation(), In.FootRot[Bone - FootL], In.FootFlat[Bone - FootL]));
+				}
 				break;
 			default:
 				continue; // hands and balls only mark the chain ends
@@ -715,6 +1088,12 @@ namespace WLPose
 			// UE's A * B applies A in B's frame, so the carry goes first and the spine bone is the parent
 			OutBike[P] = Rig.PonytailCarry[0] * OutBike[Rig.Bones[Spine4]];
 			OutBike[Q] = Rig.PonytailCarry[1] * OutBike[Rig.Bones[Spine3]];
+			// 129.2: a head that turns takes the root along, the loose end only a part
+			const FVector Neck0 = OutBike[Rig.Bones[Head]].GetLocation();
+			const FVector FromHead = OutBike[P].GetLocation() - Neck0;
+			const FVector Along = (FQuat(FVector::ZAxisVector, In.HeadYaw) * FQuat(FVector::XAxisVector, In.HeadRoll)).RotateVector(FromHead) - FromHead;
+			OutBike[P].AddToTranslation(Along);
+			OutBike[Q].AddToTranslation(0.4f * Along);
 			const FVector Root = OutBike[P].GetLocation();
 			const FVector Line = OutBike[Q].GetLocation() - Root;
 			// A degenerate line has no direction to turn from, so the carried pose stays
@@ -815,6 +1194,13 @@ namespace WLPose
 			{
 				OutBike[i] = OutLocal[i] * ParentBike(i);
 			}
+		}
+		// 129.4: after the grip pass, which turns the upper arm again
+		for (const FRig::FHalf& Half : Rig.Halves)
+		{
+			const FQuat Turn = OutLocal[Half.Of].GetRotation() * Rig.RefLocal[Half.Of].GetRotation().Inverse();
+			OutLocal[Half.Bone].SetRotation(FQuat::Slerp(FQuat::Identity, Turn, 0.5f) * Rig.RefLocal[Half.Bone].GetRotation());
+			OutBike[Half.Bone] = OutLocal[Half.Bone] * ParentBike(Half.Bone);
 		}
 		// 38.10: the rider's bottle. In the cage it stands where the frame's cage is; in the hand it is held at
 		// its grip, 9 cm above its base. 97.2: placed from the solved hand, after the grip pass turned it: the
@@ -934,9 +1320,21 @@ namespace WLPose
 					// finger pose rides along with the hand leaving the bar
 					// 54.6: the curl counts from the hand's line; the first joint already bends by the rest pose's
 					// own angle, so a curl of 0 is a finger straight along the hand and an open hand is flat
+					// 128.2: the little finger is modelled spread out; closed like that it stuck out beside the bar
+					// whatever its angles. It first turns in beside the ring finger; an open hand spreads it again
+					if (f == 4 && j == 0)
+					{
+						const FVector From = Dir.GetSafeNormal();
+						const FVector Beside = FVector::VectorPlaneProject(From, AxisDir).GetSafeNormal();
+						const float CloseW = bOpen ? 1.f - FingerW : In.Fingers[S] != EFingerPose::Auto ? 1.f : FingerW;
+						if (!From.IsNearlyZero() && !Beside.IsNearlyZero())
+						{
+							OutBike[B].SetRotation(FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(From, Beside), CloseW) * OutBike[B].GetRotation());
+						}
+					}
 					const float RestDeg = j == 0 ? Rig.FingerRestBend[S][f] : 0.f;
 					const float* Named = In.Fingers[S] != EFingerPose::Bottle ? ActionCurl : f == 0 ? BottleThumbCurl : BottleCurl;
-					const float GripDeg = In.GripCurl[f][j];
+					const float GripDeg = In.GripCurl[S][f][j];
 					const float CurlDeg = (In.Fingers[S] == EFingerPose::Auto ? GripDeg
 						: FMath::Lerp(GripDeg, bStraight ? 0.f : Named[j], FingerW)) - RestDeg;
 					const float Angle = FMath::DegreesToRadians(In.Fingers[S] == EFingerPose::Auto ? CurlDeg * FingerW : CurlDeg);
@@ -1180,6 +1578,23 @@ namespace WLPose
 			return P;
 		}
 
+		if (Activity == EActivity::Wipe)
+		{
+			// 129.5: the back of the glove across mouth and cheek, from the left to the right, the elbow out in front
+			const float F = FActivityClock::Fade;
+			const float S = Smooth((T - 0.8f * F) / (Duration - 1.6f * F));
+			P.Weight[1] = Smooth(T / F) * (1.f - Smooth((T - (Duration - F)) / F));
+			P.Arm[1].Hand = In.Mouth + FVector(5.5f, FMath::Lerp(-2.f, 9.f, S), -1.f);
+			P.Arm[1].Pole = In.Shoulder[1] + FVector(15.f, 45.f, -20.f);
+			P.Arm[1].Along = FVector(0.1f, -0.9f, 0.4f).GetSafeNormal(); // knuckles across the face
+			P.Arm[1].In = FVector(1.f, 0.f, 0.f); // the palm away from it
+			P.Arm[1].bUsed = P.Weight[1] > 0.f;
+			P.Fingers[1] = EFingerPose::Fist;
+			P.FingerWeight[1] = P.Weight[1];
+			P.BottleAxis = In.BottleAxis;
+			return P;
+		}
+
 		// Drink: out of the cage, up to the mouth, two or three gulps, back into the cage
 		const float LiftStart = ActivityReach + ActivityGrasp, LiftEnd = LiftStart + ActivityLift;
 		const float LowerStart = Duration - LiftEnd, LowerEnd = Duration - LiftStart;
@@ -1290,11 +1705,41 @@ namespace WLPose
 		float Every(FRandomStream& Rng, float Min, float Max) { return FMath::Lerp(Min, Max, Rng.FRand()); }
 	}
 
+	void ApplyActivity(FInput& In, const FActivityPose& Act)
+	{
+		for (int32 i = 0; i < 2; ++i)
+		{
+			if (Act.Weight[i] <= 0.f || !Act.Arm[i].bUsed)
+			{
+				continue;
+			}
+			// 38.10: the drink takes the right arm, the shake the right and then, after a regrip, the left
+			// (97.1). The activity's hand is the palm (the cage, the mouth), so the palm goes there and the
+			// wrist keeps its offset to it: shifting the palm by the wrist's delta put it a wrist-to-palm off
+			// the bottle's grip
+			const FActionArm& Arm = Act.Arm[i];
+			const float W = Act.Weight[i];
+			In.Hand[i] += (Arm.Hand - In.Grip[i]) * W;
+			In.Grip[i] = FMath::Lerp(In.Grip[i], Arm.Hand, W);
+			const FVector Along = FMath::Lerp(In.GripAlong[i], Arm.Along, W);
+			if (!Along.IsNearlyZero())
+			{
+				In.GripAlong[i] = Along.GetSafeNormal();
+			}
+			In.GripIn[i] = FMath::Lerp(In.GripIn[i], Arm.In, W);
+			In.ThumbRound[i] *= 1.f - W;
+			In.Fingers[i] = Act.Fingers[i];
+			In.FingerWeight[i] = Act.FingerWeight[i];
+			In.ArmPole[i] = FMath::Lerp(In.ArmPole[i], Arm.Pole, W);
+		}
+	}
+
 	void FActivityClock::Seed(int32 Seed)
 	{
 		Rng.Initialize(Seed);
 		DrinkLeft = Every(Rng, DrinkEveryMin, DrinkEveryMax);
 		ShakeLeft = Every(Rng, ShakeEveryMin, ShakeEveryMax);
+		WipeLeft = Every(Rng, WipeEveryMin, WipeEveryMax);
 		bSeeded = true;
 	}
 
@@ -1311,6 +1756,11 @@ namespace WLPose
 			Duration = Every(Rng, DrinkMin, DrinkMax);
 			DrinkLeft = Every(Rng, DrinkEveryMin, DrinkEveryMax);
 		}
+		else if (New == EActivity::Wipe)
+		{
+			Duration = WipeSeconds;
+			WipeLeft = Every(Rng, WipeEveryMin, WipeEveryMax);
+		}
 		else
 		{
 			Duration = Every(Rng, ShakeMin, ShakeMax); // one arm
@@ -1324,7 +1774,7 @@ namespace WLPose
 		}
 	}
 
-	void FActivityClock::Tick(float DeltaSeconds, bool bAllowed)
+	void FActivityClock::Tick(float DeltaSeconds, bool bAllowed, bool bReady)
 	{
 		if (!bSeeded)
 		{
@@ -1346,6 +1796,12 @@ namespace WLPose
 		}
 		DrinkLeft -= DeltaSeconds;
 		ShakeLeft -= DeltaSeconds;
-		Start(DrinkLeft <= 0.f ? EActivity::Drink : ShakeLeft <= 0.f ? EActivity::Shake : EActivity::None);
+		WipeLeft -= DeltaSeconds;
+		if (!bReady)
+		{
+			return;
+		}
+		Start(DrinkLeft <= 0.f ? EActivity::Drink : ShakeLeft <= 0.f ? EActivity::Shake
+			: WipeLeft <= 0.f ? EActivity::Wipe : EActivity::None);
 	}
 }

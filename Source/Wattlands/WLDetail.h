@@ -34,8 +34,20 @@ namespace WLDetail
 	void Rebuild(UWorld* World);
 	// 106.18: rebuilds only what depends on the detail level (road wear, ground cover, bike materials)
 	void RebuildDetail(UWorld* World);
-	// Hardware benchmark (CPU/GPU) and matching level
+	// Hardware benchmark (CPU/GPU) and matching level; a graphics card without SM6 gets the lowest level untested
 	void AutoDetect(UWorld* World);
+	// 116.5: what the start does about the hardware test. An old graphics card can hang in it until Windows resets
+	// the driver and the game dies, on every start again, because no result was ever saved. So the test leaves
+	// "running" in the ini while it runs; found at the next start, that means it never came back
+	enum class EStartTest : uint8 { Keep, Test, Lowest };
+	inline EStartTest StartTest(bool bMeasured, const FString& State)
+	{
+		if (State == TEXT("running"))
+		{
+			return EStartTest::Lowest;
+		}
+		return bMeasured || State == TEXT("skipped") ? EStartTest::Keep : EStartTest::Test;
+	}
 	// Before BeginPlay: auto-detect on first start; -wldetail=N forces a level
 	void Init();
 

@@ -4,6 +4,8 @@
 #include "EngineUtils.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "RHIGlobals.h"
 #include "Scalability.h"
 
 namespace WLDetail
@@ -191,6 +193,32 @@ namespace WLDetail
 		DeferredWorld.Reset();
 	}
 
+	// 116.5: "running" while the hardware test runs, "skipped" after a start without it, "done" after a result.
+	// Written to disk at once: the point is to survive the crash
+	static void SaveTestState(const TCHAR* State)
+	{
+		GConfig->SetString(TEXT("Wattlands.Detail"), TEXT("HardwareTest"), State, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
+	static FString LoadTestState()
+	{
+		FString State;
+		GConfig->GetString(TEXT("Wattlands.Detail"), TEXT("HardwareTest"), State, GGameUserSettingsIni);
+		return State;
+	}
+
+	// The lowest level at half render scale, without the test
+	// ponytail: "skipped" stays, also after a new graphics card or one start with -d3d11; "Graphics" in the
+	// settings (Enter) runs the test then. Store the adapter name with it if that ever confuses someone
+	static void ApplyLowest()
+	{
+		UE_LOG(LogTemp, Display, TEXT("WL detail auto: hardware test skipped -> %s"), Name(0));
+		ConfigureLevel(0, 50.f);
+		GEngine->GetGameUserSettings()->ApplySettings(false);
+		SaveTestState(TEXT("skipped"));
+	}
+
 	void AutoDetect(UWorld* World)
 	{
 		UGameUserSettings* Settings = GEngine->GetGameUserSettings();
@@ -201,16 +229,28 @@ namespace WLDetail
 		DeferredWorld.Reset();
 		// Unlike a menu step, the hardware test rates the render scale too: it measures everything, the menu row
 		// (EItem::RenderScale) then shows what came out and can be changed from there
-		Settings->RunHardwareBenchmark();
-		Settings->ApplyHardwareBenchmarkResults();
-		// The benchmark rates CPU and GPU separately, so the groups end up on different levels.
-		// A uniform level after the weakest part, otherwise the menu shows "individually adjusted".
-		const int32 Level = Scalability::GetQualityLevels().GetMinQualityLevel();
-		UE_LOG(LogTemp, Display, TEXT("WL detail auto: CPU %.0f GPU %.0f -> %s"),
-			Settings->GetLastCPUBenchmarkResult(), Settings->GetLastGPUBenchmarkResult(), Name(Level));
-		// Saved at once, like a menu choice; the road decor follows when the menu closes (106.18)
-		ConfigureLevel(Level, Settings->ScalabilityQuality.ResolutionQuality);
-		Settings->ApplySettings(false);
+		if (GMaxRHIFeatureLevel < ERHIFeatureLevel::SM6)
+		{
+			if (LoadTestState() != TEXT("skipped")) // else Enter in the menu would undo a level picked by hand
+			{
+				ApplyLowest();
+			}
+		}
+		else
+		{
+			SaveTestState(TEXT("running"));
+			Settings->RunHardwareBenchmark();
+			Settings->ApplyHardwareBenchmarkResults();
+			// The benchmark rates CPU and GPU separately, so the groups end up on different levels.
+			// A uniform level after the weakest part, otherwise the menu shows "individually adjusted".
+			const int32 Level = Scalability::GetQualityLevels().GetMinQualityLevel();
+			UE_LOG(LogTemp, Display, TEXT("WL detail auto: CPU %.0f GPU %.0f -> %s"),
+				Settings->GetLastCPUBenchmarkResult(), Settings->GetLastGPUBenchmarkResult(), Name(Level));
+			// Saved at once, like a menu choice; the road decor follows when the menu closes (106.18)
+			ConfigureLevel(Level, Settings->ScalabilityQuality.ResolutionQuality);
+			Settings->ApplySettings(false);
+			SaveTestState(TEXT("done"));
+		}
 		if (World && GetApplied() != Before)
 		{
 			DeferredWorld = World;
@@ -225,10 +265,19 @@ namespace WLDetail
 		if (FParse::Value(FCommandLine::Get(), TEXT("wldetail="), Forced))
 		{
 			Set(nullptr, Forced);
+			if (LoadTestState() == TEXT("running"))
+			{
+				SaveTestState(TEXT("skipped")); // the next plain start keeps this level
+			}
 		}
-		else if (GEngine->GetGameUserSettings()->GetLastCPUBenchmarkResult() < 0.f)
+		else
 		{
-			AutoDetect(nullptr); // never measured = first start
+			switch (StartTest(GEngine->GetGameUserSettings()->GetLastCPUBenchmarkResult() >= 0.f, LoadTestState()))
+			{
+			case EStartTest::Test: AutoDetect(nullptr); break; // never measured = first start
+			case EStartTest::Lowest: ApplyLowest(); break;     // the last test killed the game
+			default: break;
+			}
 		}
 	}
 }

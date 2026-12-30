@@ -3,7 +3,7 @@
 # for the route menu. Optional screenshots: ./Scripts/build_all.sh shots
 # ./Scripts/build_all.sh --selftest builds nothing, it only tries stage() on fake editors (part of check.sh)
 set -e
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)/Wattlands.uproject"
 EDITOR_CMD="$UE/Engine/Binaries/Mac/UnrealEditor-Cmd"
 
@@ -20,7 +20,7 @@ stage() {
   log="$LOG_DIR/$name.log"
   mkdir -p "$LOG_DIR"
   [[ ! -e $log ]] || mv -f "$log" "$LOG_DIR/$name-previous.log"
-  # The editor logs only to -abslog (stdout stays empty without -stdout, UE 5.8); the marker is checked there.
+  # The editor logs only to -abslog (stdout stays empty without -stdout); the marker is checked there.
   # stderr goes to the same file, so a wrapper that dies before the editor starts still reports why.
   "$@" -abslog="$log" > /dev/null 2>> "$log" &
   local pid=$!
@@ -263,7 +263,8 @@ else
 fi
 "$UE/Engine/Build/BatchFiles/Mac/Build.sh" WattlandsEditor Mac Development -project="$PROJECT" -WaitMutex
 stage import-assets "WL assets done" 1800 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/import_assets.py" -unattended -nopause -nullrhi -nosplash
-stage setup-materials "WL materials done" 3600 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/setup_materials.py" -unattended -nopause -nullrhi -nosplash
+# 116.4: UE 5.9 refuses to compile materials without a renderer, so the two setup scripts run offscreen instead of with -nullrhi
+stage setup-materials "WL materials done" 7200 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/setup_materials.py" -unattended -nopause -RenderOffScreen -nosplash
 # Menu and ride music (56.3) and ambient loops (108.1): Assets/Music, Assets/Ambience -> WAV (ffmpeg) -> looping
 # SoundWaves in /Game/Music and /Game/Ambience
 stage import-music "WL music done" 900 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/import_music.py" -unattended -nopause -nullrhi -nosplash
@@ -277,7 +278,7 @@ if command -v blender > /dev/null; then
 else
   echo "WARNING: blender not found, the dives of the station stay empty (Scripts/make_station_models.py)"
 fi
-stage setup-space "WL space done" 1800 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/setup_space.py" -unattended -nopause -nullrhi -nosplash
+stage setup-space "WL space done" 3600 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/setup_space.py" -unattended -nopause -RenderOffScreen -nosplash
 # 87.7 the grazing animals of Alps and Villages (Quaternius CC0, one .glb per animal)
 stage import-animals "WL animals done" 1800 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/import_animals.py" -unattended -nopause -nullrhi -nosplash
 # 87.6 station cladding (MegaKit) and the dock droid: the pack's robot is rigid parts on bones, join it first
@@ -289,6 +290,8 @@ fi
 stage import-scifi-kit "WL scifi kit done" 1800 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/import_scifi_kit.py" -unattended -nopause -nullrhi -nosplash
 # 69.8: identical textures of several models become one, after the last import and before the maps
 stage share-textures "WL share textures done" 1800 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/share_textures.py" -unattended -nopause -nullrhi -nosplash
+# 116.3: instancing and Nanite flags on the glTF material instances, after everything that imports or reparents them
+stage material-usage "WL material usage done" 3600 "$EDITOR_CMD" "$PROJECT" -ExecutePythonScript="$(dirname "$PROJECT")/Scripts/set_material_usage.py" -unattended -nopause -nullrhi -nosplash
 # WL_MAPS=City builds only the city; otherwise all twelve. The editor loads the start map at startup,
 # so the .umap of the map to be built must be gone beforehand.
 for MAP in $(echo "${WL_MAPS:-Menu,Jungle,City,Alps,Coast,Villages,Desert,Ice,Neon,Station,Stelvio,Sella}" | tr ',' ' '); do

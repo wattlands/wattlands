@@ -6,7 +6,7 @@
 #if PLATFORM_MAC && IS_MONOLITHIC && ENABLE_LOW_LEVEL_MEM_TRACKER
 #include "Mac/MacSystemIncludes.h" // Carbon also has an FVector, the macro works around the conflict
 
-// 27.12.2026: one to three starts in forty of the packaged app crashed (1.3 too). The engine (5.8) switches its memory tracker
+// 27.12.2026: one to three starts in forty of the packaged app crashed (1.3 too). The engine (5.8 and 5.9) switches its memory tracker
 // off on the game thread while the main thread may sit inside one of the tracker's scopes in AppKit; leaving that scope finds
 // its state gone (FLLMTracker::PopTag). Here it goes off before the game thread exists: that one starts in
 // applicationDidFinishLaunching, this runs one notification earlier. The engine's own call then finds it off and returns.

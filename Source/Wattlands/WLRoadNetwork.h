@@ -1115,6 +1115,29 @@ struct FWLNetworkData
 	}
 };
 
+// 127.1: a thing standing on the road's slope (parked car, bench), along the road or turned round to face it: turned
+// round, the climb of the road is a descent
+inline FRotator WLParkedRotation(const FRotator& Along, bool bTurned)
+{
+	return FRotator(bTurned ? -Along.Pitch : Along.Pitch, Along.Yaw + (bTurned ? 180.f : 0.f), 0.f);
+}
+
+// 127.1: how far a straight road piece from Start to End lies off the line it follows at most, probed at least every 2 m (cm).
+// The slope at the two ends does not tell: a bridge ramp that drops 2 m between two level ends looked flat to them
+template <typename FHeightAt>
+float WLChordSagCm(FHeightAt HeightAt, float Start, float End)
+{
+	const int32 Steps = FMath::Max(4, FMath::CeilToInt((End - Start) / 200.f)); // 4: a short piece can bend both ways
+	const float Z0 = HeightAt(Start), Z1 = HeightAt(End);
+	float Sag = 0.f;
+	for (int32 i = 1; i < Steps; ++i)
+	{
+		const float U = static_cast<float>(i) / Steps;
+		Sag = FMath::Max(Sag, FMath::Abs(HeightAt(FMath::Lerp(Start, End, U)) - FMath::Lerp(Z0, Z1, U)));
+	}
+	return Sag;
+}
+
 // 125.1: height of a suspension cable over the deck, U 0..1 from one tower top to the next: a parabola with its lowest
 // point in the middle. The half from 0.5 to 1 is the side cable from its anchor up to a tower
 inline float WLCableZ(float U, float TopCm, float SagCm)

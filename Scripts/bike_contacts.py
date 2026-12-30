@@ -67,8 +67,8 @@ BARS = {
 # and PINKY_KNUCKLE, the four fingers span INDEX_EDGE to PINKY_EDGE. Wattlands.Pose.Fit checks the knuckles on the
 # imported figures, so a hand that changes in make_rider_model.py shows there
 PALM_SKIN = 0.0095
-INDEX_KNUCKLE, PINKY_KNUCKLE = 0.023, -0.073
-INDEX_EDGE, PINKY_EDGE = 0.032, -0.081
+INDEX_KNUCKLE, PINKY_KNUCKLE = 0.023, -0.058
+INDEX_EDGE, PINKY_EDGE = 0.032, -0.081  # 128.2: turned in, the little finger ends about 1 cm earlier; kept, it only sits further in
 KNUCKLE_MID = 0.5 * (INDEX_EDGE + PINKY_EDGE)  # the middle of the fingers, where the palm's depth is measured
 # 97.3 review: every finger's knuckle across the knuckle line, index to little: Wattlands.Pose.Fit measures each
 # finger against the bar under its own knuckle (FGrip::Fingers)
@@ -103,7 +103,8 @@ GRIPS = {
     # the palm normal is made square to them instead (fixed="along")
     "hood": dict(roll=46.0, along=(0.0, 0.906, -0.423), fixed="along", anchor=(0.0, "lo", 0.024),
                  palm=(0.012, 0.014, -0.006), pose="Hood", dia=0.028),
-    "flat": dict(roll=0.0, back=15.0, along=None, anchor=(PINKY_EDGE, "hi", 0.005), palm=(0.0, 0.0, -0.014), pose="Flat", dia=0.031),
+    # 129.3: the knuckles 10 deg down (were 15 up): the wrist was bent back by 42-60 deg between forearm and hand
+    "flat": dict(roll=0.0, back=-10.0, along=None, anchor=(PINKY_EDGE, "hi", 0.005), palm=(0.0, 0.0, -0.014), pose="Flat", dia=0.031),
     "aeroend": dict(roll=70.0, along=(0.0, 0.55, -0.83), anchor=(INDEX_EDGE, "hi", -0.019), palm=(0.028, -0.026, 0.003),
                     pose="AeroEnd", dia=0.024),
     # 38.6: the other hand positions of the drop bar and the aero extensions (Docs/konzept-fahrer.md 3.8).
@@ -123,7 +124,7 @@ GRIPS = {
 # 97.3 review: the fingers close further round the aero wing's leading edge and the ergonomic grip (97.4: the city
 # bike's too, the same grip on its swept-back bar)
 OVERRIDES = {("aeroad", "tops"): dict(wrap=8.0), ("trekking", "flat"): dict(wrap=3.0),
-             ("damen", "flat"): dict(wrap=3.0)}
+             ("damen", "flat"): dict(wrap=4.5)}
 
 
 def style_of(slug, hold):
@@ -137,10 +138,7 @@ BAR_GRIP = {"drop": "hood", "classic": "hood", "tt": "aeroend", "riser": "flat",
 EXTRA_POSES = {
     "drop": [("tops", "tops_torso"), ("drops", "drops_torso")],
     "classic": [("tops", "tops_torso"), ("drops", "drops_torso")],
-    # 38.6: the pads as the cockpit model places them: a point 7 cm ahead of the stem end with the pad top at
-    # 2.1 cm over it (the 12.4 cm pad runs from 3.2 to 15.6 cm ahead, this point is the one the fit measures).
-    # The pad sat higher and further ahead at first, and the upper arm did not reach it at the 8 degree aero
-    # torso: the forearm went through the pad (Wattlands.Pose.Fit measures it)
+    # the pads: bike_bars.PAD_AT, where the elbow rests (Wattlands.Pose.Fit measures it)
     "tt": [("aero", "aero_torso")],
 }
 
@@ -159,8 +157,8 @@ THUMBS = (((-0.0064, -0.0398, 0.0236), 0.058),  # male
 THUMB_R = 0.009
 # 97.7: the knuckle at the end of that bone as Wattlands.Pose.Fit logs it ("aero thumb", bike space in cm there): the
 # selftest holds thumb() to it, so a changed aim, hand or grip shows here and needs the numbers measured again
-THUMB_KNUCKLES = ((0.0696, 0.9314, 0.9881),  # male
-                  (0.0665, 0.9336, 0.9897))  # female
+THUMB_KNUCKLES = ((0.0696, 0.7614, 0.9871),  # male
+                  (0.0665, 0.7636, 0.9887))  # female
 
 # The handlebar turns about the vertical through this point (STEER_PIVOT in bike_mesh.py, as in WLBike.cpp)
 STEER_PIVOT = (0.417, 0.80)
@@ -225,7 +223,8 @@ def lamps(slug):
 # brings them closer). Torso and elbow from the research table, the rest chosen for stems of 12-18 cm.
 # 38.6: tops_torso, drops_torso and aero_torso are the torso angles of the further holds, from the research
 # alternatives (Docs/research-fahrer.md section 2): on the drops the rider leans lower, on the tops a little
-# higher, and on the aero extensions the back runs flat at 8-12 degrees
+# higher. 128.3: on the aero extensions 19 degrees: at 8 the shoulders are so low over this frame's head tube that the
+# arms could only reach forwards, not rest under them (research: upper arm near vertical, elbow about 90)
 BIKES = {
     "aeroad": dict(seat=73.5, torso=40.0, elbow=25.0, drop=-0.04, bars="drop", sweep=0.0,
                    tops_torso=41.0, drops_torso=28.0),
@@ -233,7 +232,7 @@ BIKES = {
                   tops_torso=47.0, drops_torso=35.0),
     "alu": dict(seat=73.5, torso=43.0, elbow=22.0, drop=-0.02, bars="drop", sweep=0.0,
                 tops_torso=47.0, drops_torso=33.0),  # 97.3: one degree lower reaches the drops' bottom
-    "tt": dict(seat=78.0, torso=32.0, elbow=35.0, drop=-0.05, bars="tt", sweep=0.15, aero_torso=8.0),
+    "tt": dict(seat=78.0, torso=32.0, elbow=35.0, drop=-0.083, bars="tt", sweep=0.15, aero_torso=19.0),
     "trekking": dict(seat=71.0, torso=48.0, elbow=18.0, drop=0.02, bars="trekking", sweep=0.0),
     "damen": dict(seat=69.0, torso=65.0, elbow=12.0, drop=0.10, bars="trekking", sweep=-0.12),
     "bmx": dict(seat=72.0, torso=45.0, elbow=35.0, drop=0.02, bars="riser", sweep=0.0),
@@ -483,7 +482,7 @@ def header():
         hands = ", ".join("{ %s, %s, %s, %d, %s }" % (
             cm(g["wrist"][1]), cm(g["wrist"][0]), cm(g["wrist"][2]), index[slug, hold], "%.1ff" % b[key])
             for hold, key in extra for g in [grips[index[slug, hold]][1]])
-        pad = ("%s, %s, %s" % (cm(f["stem"][0] + 0.070), cm(bike_bars.EXT_X), cm(f["stem"][1] + 0.021))
+        pad = ("%s, %s, %s" % (cm(f["stem"][0] + bike_bars.PAD_AT[0]), cm(bike_bars.EXT_X), cm(f["stem"][1] + bike_bars.PAD_AT[1]))
                if b["bars"] == "tt" else "0.f, 0.f, 0.f")
         hb, ha, _ = holder(slug)
         dirs = lambda v: "%.3ff, %.3ff, %.3ff" % (v[1], v[0], v[2])  # noqa: E731
@@ -581,7 +580,7 @@ def header():
         "\t\tuint8 Grip; // index into Grips",
         "\t\tuint8 NumExtra; // 38.6: further hand positions (tops and drops, or aero)",
         "\t\tFHand Extra[2];",
-        "\t\tfloat PadX, PadY, PadZ; // a point on the aero pad's top, 7 cm ahead of the stem end (time trial); zero elsewhere",
+        "\t\tfloat PadX, PadY, PadZ; // where the elbow rests on the aero pad (time trial); zero elsewhere",
         "\t\t// 38.10: the bottom of the rider's bottle while it sits in its cage on the down tube, and the",
         "\t\t// direction from base to cap",
         "\t\tfloat BottleX, BottleY, BottleZ;",

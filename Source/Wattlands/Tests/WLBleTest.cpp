@@ -1,4 +1,5 @@
 #include "WLBle.h"
+#include "WLBleParse.h"
 #include "WLProfile.h"
 #include "Misc/AutomationTest.h"
 
@@ -261,6 +262,39 @@ bool FWLBlePairingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("mark survives an advertisement"), PairingStale(Devices, TEXT("H10")));
 	SetDevicePairingStale(Devices, TEXT("H10"), false);
 	TestFalse(TEXT("cleared after a working connection"), PairingStale(Devices, TEXT("H10")));
+	return true;
+}
+
+// 131.1: Click v2 frame bits to buttons, and the edge queue between the BLE thread and the game thread
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWLBleClickButtonsTest, "Wattlands.Ble.ClickButtons",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FWLBleClickButtonsTest::RunTest(const FString& Parameters)
+{
+	using namespace WLBle;
+	using namespace WLBleParse;
+	TestEqual(TEXT("left"), ClickButtonForBit(ClickLeft), EButton::Left);
+	TestEqual(TEXT("right"), ClickButtonForBit(ClickRight), EButton::Right);
+	TestEqual(TEXT("up"), ClickButtonForBit(ClickUp), EButton::Up);
+	TestEqual(TEXT("down"), ClickButtonForBit(ClickDown), EButton::Down);
+	TestEqual(TEXT("plus"), ClickButtonForBit(ClickPlus), EButton::Plus);
+	TestEqual(TEXT("minus"), ClickButtonForBit(ClickMinus), EButton::Minus);
+	TestEqual(TEXT("A"), ClickButtonForBit(ClickA), EButton::A);
+	TestEqual(TEXT("B"), ClickButtonForBit(ClickB), EButton::B);
+	TestEqual(TEXT("Y"), ClickButtonForBit(ClickY), EButton::Y);
+	TestEqual(TEXT("Z"), ClickButtonForBit(ClickZ), EButton::Z);
+	TestEqual(TEXT("unknown bit"), ClickButtonForBit(1u << 20), EButton::None);
+
+	// FIFO queue, oldest edge first; None is never queued
+	while (TakeButton() != EButton::None)
+	{
+	}
+	PushButton(EButton::None);
+	PushButton(EButton::Left);
+	PushButton(EButton::Z);
+	TestEqual(TEXT("first queued"), TakeButton(), EButton::Left);
+	TestEqual(TEXT("second queued"), TakeButton(), EButton::Z);
+	TestEqual(TEXT("empty queue"), TakeButton(), EButton::None);
 	return true;
 }
 

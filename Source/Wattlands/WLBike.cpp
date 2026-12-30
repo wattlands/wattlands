@@ -232,9 +232,9 @@ AWLBike::AWLBike()
 	for (int32 i = 0; i < 2; ++i)
 	{
 		Cranks[i] = AddPart(i ? TEXT("CrankR") : TEXT("CrankL"), Box, FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector, FrameColor * 0.5f, LeanPivot);
-		// 38.4: road pedal body, 9 x 6.5 x 1.8 cm, level while the crank turns
+		// 38.4: road pedal body, 9 x 6.5 cm. 129.4: 2.6 cm high with the cleat, up to the thinner sole (UpdatePose)
 		PedalBodies[i] = AddPart(i ? TEXT("PedalR") : TEXT("PedalL"), Box, FVector::ZeroVector, FRotator::ZeroRotator,
-			FVector(0.09f, 0.065f, 0.018f), FLinearColor(0.02f, 0.02f, 0.025f), LeanPivot);
+			FVector(0.09f, 0.065f, 0.026f), FLinearColor(0.02f, 0.02f, 0.025f), LeanPivot);
 	}
 
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
@@ -306,6 +306,8 @@ void AWLBike::LoadRiderMesh()
 	RiderHelmetSlot = RiderMesh->GetMaterialIndex(TEXT("Rider_Helmet"));
 	RiderGlassesSlot = RiderMesh->GetMaterialIndex(TEXT("Rider_Glasses"));
 	RiderShoesSlot = RiderMesh->GetMaterialIndex(TEXT("Rider_Shoes"));
+	RiderShortsSlot = RiderMesh->GetMaterialIndex(TEXT("Rider_Shorts"));
+	RiderSocksSlot = RiderMesh->GetMaterialIndex(TEXT("Rider_Socks"));
 	RiderHairSlot = RiderMesh->GetMaterialIndex(TEXT("Rider_Hair"));
 	// 38.4: the bikes are fitted to these lengths (Scripts/bike_contacts.py, checked by Wattlands.Pose.Fit);
 	// the log shows them for a figure that changed. Slot order for the colors further down.
@@ -386,11 +388,27 @@ void AWLBike::TickRiderLod()
 	// 38.14: bots measure the camera distance too, so a bot near the camera can climb to the mid level
 	const APlayerCameraManager* CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	const FVector Eye = CameraManager ? CameraManager->GetCameraLocation() : GetActorLocation();
-	const float CameraDistanceM = FVector::Dist(Eye, RiderMesh->GetComponentLocation()) / 100.f;
+	// 129.1: by size on the screen, not by distance: a long lens (trackside camera, 12 degrees) shows a far rider close up.
+	// The thresholds belong to the ride camera's 80 degrees
+	const float Zoom = CameraManager ? FMath::Tan(FMath::DegreesToRadians(0.5f * CameraManager->GetFOVAngle())) / FMath::Tan(FMath::DegreesToRadians(40.f)) : 1.f;
+	const float CameraDistanceM = Zoom * FVector::Dist(Eye, RiderMesh->GetComponentLocation()) / 100.f;
 	const int32 Level = RiderLodForDistance(CameraDistanceM, bBot, RiderLod);
 	if (Level == RiderLod)
 	{
 		return;
+	}
+	if (bBot)
+	{
+		// 129.1: a cut to the long lens brings many bots near at once: only those in the picture change, a few per frame
+		static uint64 Frame = 0;
+		static int32 Swaps = 0;
+		Swaps = Frame == GFrameCounter ? Swaps : 0;
+		Frame = GFrameCounter;
+		if (Swaps >= 4 || !RiderMesh->WasRecentlyRendered(WLPose::RecentTolerance(GetWorld()->GetDeltaSeconds())))
+		{
+			return;
+		}
+		++Swaps;
 	}
 	USkeletalMesh* Asset = LoadRiderLod(RiderFigure, Level);
 	if (!Asset)
@@ -518,11 +536,11 @@ void AWLBike::LoadBikeMeshes()
 				Material->SetScalarParameterValue(TEXT("RoughnessFactor"), Roughness);
 				// The prints carry one label per turn, so the wheel slots sample the tile once around
 				Material->SetScalarParameterValue(TEXT("DetailTile"),
-					bCarbon ? 20.f : bPaint ? 2.f : 1.f);
+					bCarbon ? 20.f : bPaint ? 14.f : 1.f); // 129.1: orange peel of 2-4 mm; at 2 it was waves of 3 cm
 				if (Normal)
 				{
 					Material->SetTextureParameterValue(TEXT("NormalTexture"), Normal);
-					Material->SetScalarParameterValue(TEXT("NormalAmount"), 1.f);
+					Material->SetScalarParameterValue(TEXT("NormalAmount"), bPaint ? 0.3f : 1.f);
 				}
 				if (RoughTile)
 				{
@@ -702,7 +720,8 @@ void AWLBike::BeginPlay()
 		RiderHair = UMaterialInstanceDynamic::Create(HairMaterial, this);
 		RiderMesh->SetMaterial(RiderHairSlot, RiderHair);
 	}
-	auto TintSlot = [&](int32 Slot, TObjectPtr<UMaterialInstanceDynamic>& Out, const FLinearColor& Color)
+	// 129.1: Roughness as modelled in make_rider_model.py; M_Color's default 0.9 made clay of lens and helmet
+	auto TintSlot = [&](int32 Slot, TObjectPtr<UMaterialInstanceDynamic>& Out, const FLinearColor& Color, float Roughness)
 	{
 		if (Slot == INDEX_NONE)
 		{
@@ -715,13 +734,14 @@ void AWLBike::BeginPlay()
 		if (Out)
 		{
 			Out->SetVectorParameterValue(TEXT("BaseColorFactor"), Color);
+			Out->SetScalarParameterValue(TEXT("RoughnessFactor"), Roughness);
 			RiderMesh->SetMaterial(Slot, Out);
 		}
 	};
 	const UWLProfile& Profile = UWLProfile::Get();
-	TintSlot(RiderHelmetSlot, RiderHelmet, Profile.EquippedColor(EWLGearSlot::Helmet));
-	TintSlot(RiderGlassesSlot, RiderGlasses, Profile.EquippedColor(EWLGearSlot::Glasses));
-	TintSlot(RiderShoesSlot, RiderShoes, Profile.EquippedColor(EWLGearSlot::Shoes));
+	TintSlot(RiderHelmetSlot, RiderHelmet, Profile.EquippedColor(EWLGearSlot::Helmet), 0.35f);
+	TintSlot(RiderGlassesSlot, RiderGlasses, Profile.EquippedColor(EWLGearSlot::Glasses), 0.08f);
+	TintSlot(RiderShoesSlot, RiderShoes, Profile.EquippedColor(EWLGearSlot::Shoes), 0.4f);
 	ApplyProfileLook(); // skin tone and hair colour; a bot's ApplyBotLook replaces both
 	// -wlhair=1 puts the ponytail on the player for screenshots (0 = short cut, the profile's default)
 	int32 DevHair = -1;
@@ -809,7 +829,7 @@ void AWLBike::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("wlpose="), DevPose);
 	// 97.3: -wlsteerdeg=-8 holds the bar at that angle, for close-ups of the grips at full lock
 	FParse::Value(FCommandLine::Get(), TEXT("wlsteerdeg="), DevSteerDeg);
-	// -wlactivity=1 drinks, 2 shakes, both again and again (screenshots, see TickActivity)
+	// -wlactivity=1 drinks, 2 shakes, 3 wipes the face, again and again (screenshots, see TickActivity)
 	FParse::Value(FCommandLine::Get(), TEXT("wlactivity="), DevActivity);
 	// -wlchat=<text> sends one chat line after the start: a headless run then proves the way out (11.4)
 	FParse::Value(FCommandLine::Get(), TEXT("wlchat="), DevChat);
@@ -929,8 +949,10 @@ void AWLBike::Tick(float DeltaSeconds)
 	{
 		CrankAngle = UE_PI; // the right crank (the other half turn, WLPose::PedalAxle) points forward
 		StandAlpha = TuckAlpha = EffortAlpha = 0.f;
-		StopAlpha = 0.f; // 38.8: the garage shows the seated set pose, not a stop caught before it
+		StopClock = {}; // 38.8: the garage shows the seated set pose, not a stop, a brake or a change of hold caught before it
+		Grip.Blend = 1.f;
 		Gesture = EWLGesture::None;
+		Activity = ActivityClock.Activity = WLPose::EActivity::None;
 		PoseNow();
 	}
 	if (GetWorld()->IsPaused() || (Hud && Hud->IsMenuOpen()))
@@ -985,7 +1007,8 @@ void AWLBike::Tick(float DeltaSeconds)
 	// 38.9: the winner pose stops the legs (concept 3.10); the bike keeps rolling
 	if (Gesture != EWLGesture::Victory && LastCadence > 0.f)
 	{
-		CrankAngle = FMath::Fmod(CrankAngle - LastCadence / 60.f * UE_TWO_PI * DeltaSeconds, UE_TWO_PI);
+		// 129.3: setting off, the first strokes are slow, until both feet are on the pedals
+		CrankAngle = FMath::Fmod(CrankAngle - FMath::Lerp(1.f, 0.4f, StopClock.Stop) * LastCadence / 60.f * UE_TWO_PI * DeltaSeconds, UE_TWO_PI);
 	}
 	// After the advance, so a pinned crank really sits on the requested angle in the screenshot
 	if (DevCrankRad >= 0.f)
@@ -1059,7 +1082,8 @@ void AWLBike::Tick(float DeltaSeconds)
 	// brake, the grip in SteerStep carries it wide instead and the rider brakes himself
 	const bool bSelfSteer = UsesSelfSteer();
 	const float Limit = bSelfSteer ? TNumericLimits<float>::Max() : CurveLimitMps(Surface);
-	if (SpeedMps > Limit)
+	const bool bBend = SpeedMps > Limit;
+	if (bBend)
 	{
 		SpeedMps = FMath::Max(Limit, SpeedMps - 6.f * DeltaSeconds);
 	}
@@ -1072,6 +1096,8 @@ void AWLBike::Tick(float DeltaSeconds)
 			SpeedMps = FMath::Min(SpeedMps, BotTravelCapM / DeltaSeconds);
 		}
 	}
+	bBrakeKey = bBraking;
+	bBendBrake = bBend;
 	if (bBraking)
 	{
 		SpeedMps = FMath::Max(0.f, SpeedMps - 5.f * DeltaSeconds);
@@ -1376,19 +1402,20 @@ void AWLBike::TickRaceFinish()
 	{
 		FinishRace(GetWorld()->GetTimeSeconds());
 	}
-	// 38.9: the leader raises both arms on the last 25 m (concept 3.10); the winner at the line is below.
+	// 38.9: the leader raises both arms before the line (concept 3.10); the winner at the line is below. 129.2: by time,
+	// not at 25 m, so the arms are up at the line at any speed (the fade takes 1.2 s).
 	// The clock keeps the pose under four seconds, so it is over when the results list opens. Once per
-	// race: re-rising after the three seconds would show the arms dropping and going up again. Online the
+	// race: re-rising after it is over would show the arms dropping and going up again. Online the
 	// relay owns the order (we cannot see the others' lap progress), so only its winner at the line waves.
 	if (FWLRace::Get().State != FWLRace::EState::Racing)
 	{
 		bVictoryArmed = true;
 	}
 	else if (bVictoryArmed && bRacer && !bRaceDone && Gesture == EWLGesture::None
-		&& !FWLRace::Get().bRelay && GetRaceRemainingM() <= 25.f && IsRaceLeader())
+		&& !FWLRace::Get().bRelay && GetRaceRemainingM() <= FMath::Max(1.6f * SpeedMps, 2.f) && IsRaceLeader())
 	{
 		StartGesture(EWLGesture::Victory);
-		bVictoryArmed = false;
+		bVictoryArmed = Gesture != EWLGesture::Victory; // refused while an activity runs
 	}
 }
 
@@ -2153,6 +2180,31 @@ void AWLBike::ApplyBotLook(const FString& Seed)
 	TintMaterial(RiderHelmet, Look.Helmet);
 	TintMaterial(RiderGlasses, Look.Glasses);
 	TintMaterial(RiderShoes, Look.Shoes);
+	// 129.5: shorts and socks keep the imported material on the player and get a colour here; print, sleeves and eyes vary
+	auto Cloth = [&](int32 Slot, const FLinearColor& Color, float Roughness)
+	{
+		if (Slot != INDEX_NONE && BaseMaterial)
+		{
+			UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+			TintMaterial(Material, Color);
+			Material->SetScalarParameterValue(TEXT("RoughnessFactor"), Roughness);
+			RiderMesh->SetMaterial(Slot, Material);
+		}
+	};
+	Cloth(RiderShortsSlot, Look.Shorts, 0.55f);
+	Cloth(RiderSocksSlot, Look.Socks, 0.8f);
+	if (RiderSkin)
+	{
+		RiderSkin->SetVectorParameterValue(TEXT("IrisColor"), Look.Iris);
+	}
+	if (RiderJersey)
+	{
+		// A group rides in one kit, its leader included
+		const bool bTeam = Pacer.IsValid() || bGroupLeader || bPacer;
+		RiderJersey->SetVectorParameterValue(TEXT("PrintTint"), bTeam ? FLinearColor(0.f, 0.f, 0.f, 0.f) : Look.Print);
+		RiderJersey->SetScalarParameterValue(TEXT("PrintAmount"), bTeam ? 1.f : Look.PrintAmount);
+		RiderJersey->SetScalarParameterValue(TEXT("Sleeves"), bTeam ? 0.f : Look.Sleeves);
+	}
 	ApplyGlow(); // a darker helmet or kit still glows on the neon ride
 }
 
@@ -2338,7 +2390,7 @@ namespace
 }
 
 // 38.6: the hand position per frame (Docs/konzept-fahrer.md 3.8): the ride's rule first, then the rider's
-// habit, then the choice key L holds. A pose change blends over half a second, and a short dwell on the way
+// habit, then the choice key L holds. A pose change moves one hand after the other (0.9 s), and a short dwell on the way
 // keeps a threshold from flickering between two holds
 void AWLBike::TickGrip(float DeltaSeconds, float FtpW)
 {
@@ -2351,8 +2403,8 @@ void AWLBike::TickGrip(float DeltaSeconds, float FtpW)
 	if (DevPose > 0 && !bBot)
 	{
 		Grip.Pose = FMath::Clamp(DevPose - 1, 0, Count - 1);
-		Grip.From = Grip.Pose;
-		Grip.Blend = 1.f;
+		Grip.From = DevHold >= 0.f ? 0 : Grip.Pose; // -wlholdat: on the way there from the default hold
+		Grip.Blend = DevHold >= 0.f ? FMath::Min(DevHold, 1.f) : 1.f;
 		return;
 	}
 	const int32 Before = Grip.Pose;
@@ -2360,7 +2412,16 @@ void AWLBike::TickGrip(float DeltaSeconds, float FtpW)
 	// its target is the reference its own ride is measured against. A relay rider is not a bot here: it has
 	// no target, and its posture runs on the assumed FTP (RemoteFtpWkg of the weight it reported)
 	const float RefWatts = bBot && !bRemote && BotWatts > 0.f ? BotWatts : FtpW;
-	Grip.Tick(DeltaSeconds, WLPose::GripRule(GetGripKind(), SpeedMps * 3.6f, GradePercent, LastWatts, RefWatts, bStanding), Count);
+	// 128.1: nobody stands up or stops on the aero bars: the hands go to the base bar at once, whatever the key chose
+	const bool bLeaveAero = GetGripKind() == WLBikeContacts::EGripPose::AeroEnd && (bStanding || SpeedMps < 3.f);
+	// 129.2: for a gesture or a drink the hands go to the hold for riding with one hand, then back to a chosen one
+	const bool bFree = !bStanding && !bSupertuck && (Gesture != EWLGesture::None || Activity != WLPose::EActivity::None
+		|| (WantedActivity != WLPose::EActivity::None && bWishFits) || (ActivityClock.Due() && bActivityAllowed));
+	// 129.3: who brakes or stands has the levers in reach
+	const int32 Levers = bFree || bSupertuck ? -1 : StopClock.Hold(GetGripKind(), Grip);
+	Grip.Lend(bFree || Levers >= 0);
+	Grip.Tick(DeltaSeconds, bFree ? WLPose::FreeHandPose(GetGripKind()) : Levers >= 0 ? Levers
+		: WLPose::GripRule(GetGripKind(), SpeedMps * 3.6f, GradePercent, LastWatts, RefWatts, bStanding), Count, bLeaveAero || bFree || Levers >= 0);
 	if (Grip.Pose != Before)
 	{
 		// The change is logged so a screenshot run proves the automatic schedule: -wlshot=600 plus the log
@@ -2378,23 +2439,32 @@ void AWLBike::CycleGrip()
 
 void AWLBike::StartActivity(WLPose::EActivity New)
 {
-	if (New == WLPose::EActivity::None || Activity != WLPose::EActivity::None || Gesture != EWLGesture::None)
+	if (New == WLPose::EActivity::None || New == Activity || Gesture != EWLGesture::None)
 	{
-		return; // one arm, one thing at a time
+		return; // one arm, one thing at a time; 129.5: what runs by itself ends first, the wish waits for it
 	}
-	if (!ActivityClock.bSeeded)
+	if (bRacer && !bRaceDone && GetRaceRemainingM() < 300.f)
 	{
-		ActivityClock.Seed(int32(GetUniqueID()));
+		return; // 129.2: the winner needs both arms at the line
 	}
+	// 129.2: the key asks, the rider drinks as soon as it fits (TickActivity): not out of the saddle, tucked, in a bend or
+	// at a stop, where the arm does not reach the cage. A wish older than this is forgotten
+	WantedActivity = New;
+	WantedLeft = 8.f;
+}
+
+void AWLBike::BeginActivity(WLPose::EActivity New)
+{
+	WantedActivity = WLPose::EActivity::None;
 	ActivityClock.Start(New);
 	Activity = ActivityClock.Activity;
 	ActivityLeanMax = -1.f;
-	UE_LOG(LogTemp, Display, TEXT("WL activity %s from %.0f s%s"), New == WLPose::EActivity::Drink ? TEXT("drink") : TEXT("shake"),
+	UE_LOG(LogTemp, Display, TEXT("WL activity %s from %.0f s%s"), New == WLPose::EActivity::Drink ? TEXT("drink") : New == WLPose::EActivity::Shake ? TEXT("shake") : TEXT("wipe"),
 		GetWorld()->GetTimeSeconds(), bBot ? TEXT(" (bot)") : TEXT(""));
 }
 
 // 38.10: the random plan of the local activities (concept 3.10). A drink or a shake starts by itself only
-// seated, rolling above 15 km/h, not on the extensions, not tucked or standing at a stop and not in the last
+// seated between 6 and 45 km/h, not tucked, in a bend or standing at a stop and not in the last
 // kilometre of a race; a bot's effort is measured against its own target power, as its grip is (TickGrip)
 void AWLBike::TickActivity(float DeltaSeconds, float FtpW)
 {
@@ -2403,14 +2473,28 @@ void AWLBike::TickActivity(float DeltaSeconds, float FtpW)
 		ActivityClock.Seed(int32(GetUniqueID()));
 	}
 	const float RefWatts = bBot && !bRemote && BotWatts > 0.f ? BotWatts : FtpW;
-	const bool bAllowed = Gesture == EWLGesture::None && WLPose::ActivityAllowed(StandAlpha < 0.05f,
-		WLBikeContacts::Grips[WLPose::PoseGrip(*Fit, Grip.Pose)].Pose == WLBikeContacts::EGripPose::Aero, TuckAlpha > 0.5f, StopAlpha > 0.05f,
-		SpeedMps * 3.6f, LastWatts, RefWatts, bRacer && !bRaceDone, GetRaceRemainingM());
-	ActivityClock.Tick(DeltaSeconds, bAllowed);
+	bActivityAllowed = Gesture == EWLGesture::None && WLPose::ActivityAllowed(StandAlpha < 0.05f, TuckAlpha > 0.05f, StopClock.Stop > 0.05f,
+		SpeedMps * 3.6f, LeanAngle, LastWatts, RefWatts, bRacer && !bRaceDone, GetRaceRemainingM());
+	// 129.2: the reach is measured once at the start, so the hands have to be in the free-hand hold by then (TickGrip)
+	const bool bReady = (DevPose > 0 && !bBot) || (Grip.Pose == WLPose::FreeHandPose(GetGripKind()) && Grip.Blend >= 1.f);
+	ActivityClock.Tick(DeltaSeconds, bActivityAllowed, bReady && WantedActivity == WLPose::EActivity::None); // the key's wish goes first
+	bWishFits = Gesture == EWLGesture::None && StandAlpha < 0.05f && TuckAlpha < 0.05f && StopClock.Stop < 0.05f && FMath::Abs(LeanAngle) < 8.f;
+	if (WantedActivity != WLPose::EActivity::None)
+	{
+		WantedLeft -= DeltaSeconds;
+		if (WantedLeft <= 0.f)
+		{
+			WantedActivity = WLPose::EActivity::None;
+		}
+		else if (bReady && bWishFits && !ActivityClock.Running())
+		{
+			BeginActivity(WantedActivity);
+		}
+	}
 	// -wlactivity keeps running one for screenshots
 	if (DevActivity > 0 && !bBot && !ActivityClock.Running())
 	{
-		StartActivity(DevActivity == 1 ? WLPose::EActivity::Drink : WLPose::EActivity::Shake);
+		StartActivity(WLPose::EActivity(FMath::Clamp(DevActivity, 1, WLPose::ActivityCount)));
 	}
 	if (ActivityClock.Activity != Activity)
 	{
@@ -2434,7 +2518,8 @@ void AWLBike::UpdatePose(bool bForce)
 		const FVector Axle = WLPose::PedalAxle(CrankAngle, i);
 		const FVector Inward(0.f, i ? -1.f : 1.f, 0.f);
 		PlaceRod(Cranks[i], FVector(0.f, Axle.Y, WLBikeContacts::BottomBracketZ) + Inward, Axle + Inward, 0.025f);
-		PedalBodies[i]->SetRelativeLocation(Axle - 4.f * Inward);
+		const FRotator Tilt(-WLPose::FootTiltDeg(CrankAngle, i), 0.f, 0.f); // 129.3: with the shoe
+		PedalBodies[i]->SetRelativeLocationAndRotation(Axle - 4.f * Inward + Tilt.RotateVector(FVector(0.f, 0.f, 0.4f)), Tilt);
 	}
 	// The model's crankset is built with the right arm forward, the crank angle of 180 degrees
 	CrankPivot->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(CrankAngle) + 180.f, 0.f, 0.f));
@@ -2460,10 +2545,26 @@ void AWLBike::UpdatePose(bool bForce)
 	// 38.4: seated on this bike (saddle, torso angle, grips, pedals from WLBikeContacts), then tuck, standing
 	// and gestures on top. 38.6: the hand position is a pose of the bike, and a change of it glides from the
 	// hold before so the hands do not jump from one grip to the next
-	WLPose::FInput In = WLPose::Seated(PoseRig, *Fit, CrankAngle, SteerAngle, Grip.Pose);
+	WLPose::FPosture Posture;
+	Posture.Stand = StandAlpha;
+	Posture.Tuck = TuckAlpha;
+	Posture.Effort = EffortAlpha;
+	Posture.Stop = StopClock.Stop;
+	Posture.TorsoDeg = RiderTorsoDeg; // 38.11: each bot's own posture streak (WLGear::BotLook); the player's is 0
+	Posture.StandSide = StandSide;
+	Posture.Brake = StopClock.Brake;
+	Posture.PushBackCm = StopClock.TravelCm;
+	if (!bGaragePose)
+	{
+		Posture.Breath = 0.5f - 0.5f * FMath::Cos(BreathPhase);
+		Posture.Shift = CoastAlpha * FMath::Sin(0.55f * LifeTime) * FMath::Sin(0.21f * LifeTime);
+		Posture.HeadYaw = HeadYaw;
+		Posture.HeadRoll = HeadRoll;
+	}
+	WLPose::FInput In = WLPose::Riding(PoseRig, *Fit, CrankAngle, SteerAngle, Grip.Pose, Posture);
 	if (Grip.Blend < 1.f && Grip.From != Grip.Pose)
 	{
-		In = WLPose::Blend(WLPose::Seated(PoseRig, *Fit, CrankAngle, SteerAngle, Grip.From), In, Grip.Blend);
+		In = WLPose::ChangeHold(WLPose::Riding(PoseRig, *Fit, CrankAngle, SteerAngle, Grip.From, Posture), In, Grip.Blend, Grip.bLeftFirst);
 	}
 	In.MeshToBike = RiderMesh->GetRelativeTransform();
 	// 38.7: the time trial bike wears its own helmet, whose visor takes the place of the glasses
@@ -2487,36 +2588,6 @@ void AWLBike::UpdatePose(bool bForce)
 		In.HatFlap = FMath::DegreesToRadians(2.5f) * FMath::Sin(Now * 5.3f) * Wind;
 		In.HatLift = FMath::DegreesToRadians(1.5f) * FMath::Sin(Now * 3.7f) * Wind;
 	}
-	const float Tuck = TuckAlpha;
-	const float Sway = FMath::Sin(CrankAngle);
-	// Seated the pelvis rocks only slightly, otherwise the figure looks like a metronome; the tuck slides back.
-	// Standing it goes forward and up over the bottom bracket, swaying sideways with the pedal stroke
-	In.Sit += FVector(-3.f * Tuck, 0.35f * Sway, 0.2f * FMath::Sin(2.f * CrankAngle));
-	const FVector Standing(2.f, 4.f * Sway, 114.f);
-	for (FVector& Pole : In.KneePole)
-	{
-		Pole += (Standing - In.Hip) * StandAlpha;
-	}
-	In.Hip = Standing;
-	In.SitAlpha = 1.f - StandAlpha;
-	// Lean the torso forward, spread over pelvis and spine; head looks forward again. Effort lowers the bike's
-	// torso angle a little; tuck and standing override it. 38.6: the hand position brings its own angle (aero
-	// is low over the extensions), blended while the hands glide to the next grip
-	const float SeatedDeg = Grip.Blend < 1.f && Grip.From != Grip.Pose
-		? FMath::Lerp(WLPose::PoseTorsoDeg(*Fit, Grip.From), WLPose::PoseTorsoDeg(*Fit, Grip.Pose), Grip.Blend)
-		: WLPose::PoseTorsoDeg(*Fit, Grip.Pose);
-	// 38.11: each bot's own posture streak (WLGear::BotLook); the player's is 0
-	const float SeatedPitch = WLPose::PitchFor(PoseRig, SeatedDeg - 4.f * FMath::Min(EffortAlpha, 1.f) + RiderTorsoDeg);
-	In.TorsoPitch = FMath::Lerp(FMath::Lerp(SeatedPitch, FMath::DegreesToRadians(88.f), Tuck), FMath::DegreesToRadians(62.f), StandAlpha);
-	// A little roll with the pedal stroke, strongest when standing
-	In.TorsoRoll = FMath::DegreesToRadians(FMath::Lerp(0.6f, 2.5f, StandAlpha)) * Sway;
-	// 38.8: stopped, the rider leaves the saddle and stands over the bike with a foot on the road
-	if (StopAlpha > 0.f)
-	{
-		const WLPose::FInput Down = WLPose::Stopped(PoseRig, *Fit, StandSide, CrankAngle, SteerAngle, Grip.Pose);
-		In = WLPose::Blend(Down, In, 1.f - StopAlpha);
-	}
-
 	// 38.10: the rider's own bottle in the cage under the down tube (WLBikeContacts); the drink takes it out
 	In.BottleBase = FVector(Fit->BottleX, Fit->BottleY, Fit->BottleZ);
 	In.BottleAxis = FVector(Fit->BottleDirX, Fit->BottleDirY, Fit->BottleDirZ);
@@ -2571,76 +2642,44 @@ void AWLBike::UpdatePose(bool bForce)
 		}
 	}
 
-	// 38.9: the action is built once from the right arm at the bar and applied per arm; ActionPose mirrors
-	// its right side for the left one. Building it inside the loop from the left hand mirrored a left
-	// target, so the left arm of the victory crossed the centre line instead of forming the V.
-	const float Blend = GestureClock.Blend();
-	WLPose::FActionPose Action;
+	WLPose::ApplyActivity(In, Act);
+	// 38.9: the gesture on top; exclusive with an activity (StartActivity/StartGesture)
 	if (Gesture != EWLGesture::None)
 	{
-		const FVector RightShift = FVector(-4.f, 10.f, -1.f) * Tuck;
-		Action = WLPose::ActionPose(Gesture, In.Hand[1] + RightShift, In.GripAlong[1], In.GripIn[1], GestureClock.Time);
+		auto Applied = [&](EWLGesture Which, float Time, float Weight)
+		{
+			WLPose::FInput Out = In;
+			// 129.2: the targets hang on the default hold, so they stay put while the hands change theirs
+			const FVector Shoulder = Which == EWLGesture::Victory ? WLPose::VictoryShoulder(PoseRig, In, PoseScratch, PoseScratchBike) : FVector::ZeroVector;
+			WLPose::ApplyAction(Out, WLPose::ActionPose(Which, WLPose::PoseWrist(*Fit, 0), In.GripAlong[1], In.GripIn[1], Time,
+				Shoulder, WLPose::ArmLength(PoseRig)), Weight);
+			return Out;
+		};
+		WLPose::FInput New = Applied(Gesture, GestureClock.Time, GestureClock.Blend());
+		if (GestureCross < 1.f && GestureFrom.IsSet())
+		{
+			// 129.2: arms, torso and head from the pose before; seat and legs are this frame's
+			WLPose::FInput From = GestureFrom.GetValue();
+			From.Hip = New.Hip;
+			From.Sit = New.Sit;
+			From.SitAlpha = New.SitAlpha;
+			for (int32 i = 0; i < 2; ++i)
+			{
+				From.Ball[i] = New.Ball[i];
+				From.Ankle[i] = New.Ankle[i];
+				From.KneePole[i] = New.KneePole[i];
+				From.FootRot[i] = New.FootRot[i];
+				From.FootFlat[i] = New.FootFlat[i];
+			}
+			New = WLPose::Blend(From, New, WLPose::FGestureClock::Ease(GestureCross));
+		}
+		In = New;
+		GestureShown = New;
 	}
-
-	for (int32 i = 0; i < 2; ++i)
+	else if (GestureShown.IsSet())
 	{
-		const float Y = i ? 1.f : -1.f;
-		// Hands at the grips, inside on the top of the bar in the tuck; the grip frame moves with them
-		const FVector Shift = FVector(-4.f, 10.f * Y, -1.f) * Tuck;
-		In.Grip[i] += Shift;
-		FVector Hand = In.Hand[i] + Shift;
-		// 38.6: the pole comes from the pose (the pads on the aero extensions), so the fit the test measures is
-		// the one the render uses; the tuck moves it along with the hands
-		FVector Pole = In.ArmPole[i] + Shift;
-		if (Gesture != EWLGesture::None && Action.Arm[i].bUsed)
-		{
-			// 38.9: the action carries its own hand frame (WLPose::ActionPose); everything but the victory
-			// uses the right arm. Blended in and out smoothly, the hand leaves the bar and takes the action's
-			// frame — knuckles up, palm away from the body. Without it the hand kept the arm's roll and a
-			// wave showed the back of a hand turned onto its palm side.
-			const WLPose::FActionArm& Arm = Action.Arm[i];
-			In.Grip[i] += (Arm.Hand - Hand) * Blend; // the palm target goes where the hand goes
-			const FVector Along = FMath::Lerp(In.GripAlong[i], Arm.Along, Blend);
-			if (!Along.IsNearlyZero())
-			{
-				In.GripAlong[i] = Along.GetSafeNormal();
-			}
-			In.GripIn[i] = FMath::Lerp(In.GripIn[i], Arm.In, Blend);
-			In.ThumbRound[i] *= 1.f - Blend; // 97.7: off the bar the thumb is aimed like any other hand's
-			// A named finger pose (thumb up, pointing index) closes the other fingers; the bar lets go
-			In.Fingers[i] = Action.Fingers;
-			In.FingerWeight[i] = Action.Fingers == WLPose::EFingerPose::Auto ? 1.f - Blend : Blend;
-			Hand = FMath::Lerp(Hand, Arm.Hand, Blend);
-			Pole = FMath::Lerp(Pole, Arm.Pole, Blend);
-		}
-		else if (Act.Weight[i] > 0.f && Act.Arm[i].bUsed)
-		{
-			// 38.10: the drink takes the right arm, the shake the right and then, after a regrip, the left
-			// (97.1). The activity's hand is the palm (the cage, the mouth), so the palm goes there and the
-			// wrist keeps its offset to it: shifting the palm by the wrist's delta put it a wrist-to-palm off
-			// the bottle's grip
-			const WLPose::FActionArm& Arm = Act.Arm[i];
-			const float W = Act.Weight[i];
-			Hand += (Arm.Hand - In.Grip[i]) * W;
-			In.Grip[i] = FMath::Lerp(In.Grip[i], Arm.Hand, W);
-			const FVector Along = FMath::Lerp(In.GripAlong[i], Arm.Along, W);
-			if (!Along.IsNearlyZero())
-			{
-				In.GripAlong[i] = Along.GetSafeNormal();
-			}
-			In.GripIn[i] = FMath::Lerp(In.GripIn[i], Arm.In, W);
-			In.ThumbRound[i] *= 1.f - W;
-			In.Fingers[i] = Act.Fingers[i];
-			In.FingerWeight[i] = Act.FingerWeight[i];
-			Pole = FMath::Lerp(Pole, Arm.Pole, W);
-		}
-		// The winner sits up while the arms go to the V
-		if (Action.Upright > 0.f && i == 1)
-		{
-			In.TorsoPitch = FMath::Lerp(In.TorsoPitch, FMath::DegreesToRadians(8.f), Action.Upright * Blend);
-		}
-		In.Hand[i] = Hand;
-		In.ArmPole[i] = Pole;
+		GestureShown.Reset();
+		GestureFrom.Reset();
 	}
 	// 38.12: the ponytail is posed by the spine (WLPose::FRig::PonytailCarry), and this pose cannot know
 	// where the back will be, so the tip is the tail's carried line extended past its second segment. Speed
@@ -3113,20 +3152,51 @@ void AWLBike::TickStop(float DeltaSeconds)
 		StandSide = Rng.FRand() < 0.53f ? 0 : 1;
 		bStandSeeded = true;
 	}
-	// The concept's threshold: below 0.3 m/s without power and cadence. StopAlpha ramps over a second, so a
-	// momentary zero while coasting does not throw the rider off the bike. 82.3: only on a road — the start
-	// map has none, and a bike that is never ridden would put a foot down and lean there all through the menu
-	const bool bStopped = !bGaragePose && GetRoad() && SpeedMps < 0.3f && LastWatts <= 0.f && LastCadence <= 0.f;
-	const float Target = StopAlpha < 0.5f ? WLPose::StopCrankAngle(StandSide) : WLPose::WaitCrankAngle(StandSide);
-	StopAlpha = FMath::FInterpConstantTo(StopAlpha, bStopped ? 1.f : 0.f, DeltaSeconds, 1.f);
-	// -wlcrank pins the crank for a still; the stop must not roll it away under the pinned value
-	if (bStopped && DevCrankRad < 0.f)
+	// 82.3: only on a road — the start map has none, and a bike that is never ridden would put a foot down and lean there
+	// all through the menu. A momentary zero does not throw the rider off the bike: the stop takes over a second
+	WLPose::FStopClock::FRide Ride;
+	Ride.SpeedMps = SpeedMps;
+	Ride.LeanDeg = LeanAngle;
+	Ride.GradePercent = GradePercent;
+	Ride.bNoPush = !bGaragePose && GetRoad() && LastWatts <= 0.f && LastCadence <= 0.f;
+	Ride.bBrakeKey = bBrakeKey;
+	Ride.bForBend = bBendBrake;
+	Ride.bRemote = bRemote;
+	Ride.bPinned = DevCrankRad >= 0.f;
+	StopClock.Tick(DeltaSeconds, Ride, StandSide, CrankAngle);
+	StopClock.Stop = DevStop >= 0.f ? FMath::Min(DevStop, 1.f) : StopClock.Stop;
+	StopClock.Brake = DevBrake >= 0.f ? FMath::Min(DevBrake, 1.f) : StopClock.Brake;
+	// 129.2: a rider who coasts brings the pedals level, in a bend the inner one up, so it clears the road
+	const bool bRest = LastCadence <= 0.f || Gesture == EWLGesture::Victory;
+	if (!StopClock.bStopped && !StopClock.bAhead && bRest && DevCrankRad < 0.f)
 	{
-		// Only while standing: once the rider pushes again the crank turns with the pedal stroke instead.
-		// FMath::FixedTurn counts in degrees, so the radian turn is rolled here
-		const float Delta = FMath::FindDeltaAngleRadians(CrankAngle, Target);
-		CrankAngle += FMath::Clamp(Delta, -3.f * DeltaSeconds, 3.f * DeltaSeconds);
+		bCoastBend = FMath::Abs(LeanAngle) > (bCoastBend ? 4.f : 7.f);
+		const float Delta = FMath::FindDeltaAngleRadians(CrankAngle, WLPose::CoastCrankAngle(CrankAngle, LeanAngle, bCoastBend));
+		CrankAngle += FMath::Clamp(3.f * Delta, -2.5f, 2.5f) * DeltaSeconds;
 	}
+}
+
+// 129.2: what a rider does while nothing happens: breathes, shifts the weight while coasting, looks into the bend,
+// keeps the head level in a lean and glances around now and then
+void AWLBike::TickLife(float DeltaSeconds)
+{
+	if (!LookClock.bSeeded)
+	{
+		LookClock.Seed(int32(GetUniqueID()));
+		LifeTime = LookClock.Rng.FRandRange(0.f, 100.f);
+		BreathPhase = LookClock.Rng.FRandRange(0.f, UE_TWO_PI); // a field does not breathe in step
+	}
+	LifeTime += DeltaSeconds;
+	// 14 breaths a minute at rest, 42 at 1.2 times threshold
+	BreathPhase = FMath::Fmod(BreathPhase + UE_TWO_PI * FMath::Lerp(14.f, 42.f, EffortAlpha / 1.2f) / 60.f * DeltaSeconds, UE_TWO_PI);
+	CoastAlpha = FMath::FInterpTo(CoastAlpha, LastCadence <= 0.f && SpeedMps > 1.f && Gesture == EWLGesture::None ? 1.f : 0.f, DeltaSeconds, 1.5f);
+	const bool bBusy = Gesture != EWLGesture::None || Activity != WLPose::EActivity::None;
+	const float Glance = LookClock.Tick(DeltaSeconds, !bBusy && !bSupertuck && StandAlpha < 0.5f && EffortAlpha < 1.1f && FMath::Abs(LeanAngle) < 4.f);
+	const bool bAero = WLBikeContacts::Grips[WLPose::PoseGrip(*Fit, Grip.Pose)].Pose == WLBikeContacts::EGripPose::Aero;
+	const float Yaw = bBusy ? 0.f : FMath::Clamp(LeanAngle * 1.6f, -22.f, 22.f) + (bAero ? 0.4f : 1.f) * Glance;
+	HeadYaw = FMath::FInterpTo(HeadYaw, FMath::DegreesToRadians(Yaw), DeltaSeconds, 5.f);
+	// The eyes stay level in a bend; not with a bottle at the lips
+	HeadRoll = FMath::FInterpTo(HeadRoll, bBusy ? 0.f : FMath::DegreesToRadians(0.7f * LeanAngle), DeltaSeconds, 5.f);
 }
 
 // 38.2: the posture state of every rider, own, bot or from the relay: tuck, standing, effort, turn lean,
@@ -3139,13 +3209,20 @@ void AWLBike::TickPosture(float DeltaSeconds, float FtpW, WLPhysics::ESurface Su
 	TickGrip(DeltaSeconds, FtpW);
 	// Supertuck downhill from 60 km/h, upright again only below 58 km/h (hysteresis against flicker). Only a
 	// road bike tucks; the time trial bike has the extensions and the city bikes sit upright
-	SetSupertuck(GetGripKind() == WLBikeContacts::EGripPose::Hood
+	// 129.2: nobody tucks or stands up with a bottle in the hand, and who wants to drink on a climb sits down for it
+	const bool bDrinks = Activity != WLPose::EActivity::None || (WantedActivity != WLPose::EActivity::None && LastWatts < 1.6f * FtpW);
+	SetSupertuck(!bDrinks && GetGripKind() == WLBikeContacts::EGripPose::Hood
 		&& SpeedMps * 3.6f >= (bSupertuck ? 58.f : 60.f) && GradePercent < -1.f);
 	TuckAlpha = FMath::FInterpTo(TuckAlpha, bSupertuck ? 1.f : 0.f, DeltaSeconds, 3.f);
 	// Standing: on climbs from 7 % at 90 % FTP, in sprints from 160 % FTP; hysteresis as with the tuck
 	const float Hold = bStanding ? 0.85f : 1.f;
-	bStanding = !bSupertuck && ((GradePercent >= 7.f * Hold && LastWatts >= 0.9f * FtpW * Hold) || LastWatts >= 1.6f * FtpW * Hold);
-	StandAlpha = FMath::FInterpConstantTo(StandAlpha, bStanding ? 1.f : 0.f, DeltaSeconds, 2.5f);
+	bStanding = !bSupertuck && !bDrinks && ((GradePercent >= 7.f * Hold && LastWatts >= 0.9f * FtpW * Hold) || LastWatts >= 1.6f * FtpW * Hold);
+	// 128.1: up only once the hands are on the base bar (TickGrip); from the aero bars the arms do not reach
+	const bool bHandsReady = GetGripKind() != WLBikeContacts::EGripPose::AeroEnd || (Grip.Pose == 0 && Grip.Blend >= 1.f);
+	// 129.5: coasting for long, straight on and with nothing else to do, out of the saddle for a moment
+	const bool bStretch = StretchClock.Tick(DeltaSeconds, LastCadence <= 0.f && LastWatts <= 0.f && SpeedMps > 5.f && !bSupertuck && !bDrinks
+		&& Gesture == EWLGesture::None && StopClock.Brake < 0.1f && !StopClock.bAhead && FMath::Abs(LeanAngle) < 4.f && (!bRacer || bRaceDone), LookClock.Rng);
+	StandAlpha = FMath::FInterpConstantTo(StandAlpha, (bStanding || bStretch) && bHandsReady ? 1.f : 0.f, DeltaSeconds, 2.5f);
 	EffortAlpha = FMath::FInterpTo(EffortAlpha, FMath::Clamp(LastWatts / FMath::Max(FtpW, 1.f), 0.f, 1.2f), DeltaSeconds, 1.5f);
 	// Lean angle: tan(lean) = v²κ/g; negative = left turn, the handlebar turns with it. 23.4: low grip keeps
 	// the bike flatter in the same corner (ice 3.5° instead of 14°), so the ice stretch visibly asks to slow down
@@ -3165,16 +3242,20 @@ void AWLBike::TickPosture(float DeltaSeconds, float FtpW, WLPhysics::ESurface Su
 		WLPhysics::PedalLeanAmplitudeDeg(LastCadence, EffortAlpha, StandAlpha), DeltaSeconds, 4.f);
 	// 38.8: standing at the light, the bike leans 6-8 degrees towards the foot that is down (the research
 	// says 5-10); the wheels stay on the road and the rider goes with the frame
-	const float StopLean = WLPhysics::StopLeanDeg(StopAlpha, StandSide);
+	const float StopLean = WLPhysics::StopLeanDeg(WLPose::StopLeanPhase(StopClock.Stop), StandSide);
 	LeanPivot->SetRelativeRotation(FRotator(0.f, 0.f, LeanAngle + WLPhysics::PedalLeanDeg(CrankAngle, PedalLeanAmp) + StopLean));
 	SteerPivot->SetRelativeRotation(FRotator(0.f, SteerAngle, 0.f));
 	// -wlgesture keeps the own rider's gesture running (a relay rider counts as a bot)
 	if (Gesture != EWLGesture::None && !GestureClock.Tick(DeltaSeconds, DevGesture > 0 && !bBot))
 	{
 		Gesture = EWLGesture::None;
+		GestureShown.Reset(); // here too: off screen no pose runs that would, and the next one faded over from this
+		GestureFrom.Reset();
 	}
+	GestureCross = FMath::Min(1.f, GestureCross + DeltaSeconds / WLPose::FGestureClock::CrossSeconds);
 	// 38.10: the drink and the shake, last, because they read the tuck, the stop and the standing of this frame
 	TickActivity(DeltaSeconds, FtpW);
+	TickLife(DeltaSeconds);
 }
 
 // 11.2: pose from the relay. The road still gives the position and the slope; only the driving force is missing.
@@ -3223,7 +3304,23 @@ void AWLBike::TickRemote(float DeltaSeconds)
 	}
 	// 38.9: a byte the protocol does not know is no gesture; clamping it would show the pointing hand
 	const uint8 GestureByte = RemoteState.Gesture;
-	const EWLGesture Shown = GestureByte > WLPose::ActionCount ? EWLGesture::None : EWLGesture(GestureByte);
+	EWLGesture Shown = GestureByte > WLPose::ActionCount ? EWLGesture::None : EWLGesture(GestureByte);
+	// 129.2: a gesture that comes while this rider drinks (locally, the sender knows nothing of it) follows the drink
+	const bool bSent = Shown != EWLGesture::None;
+	if (bSent)
+	{
+		MissedGesture = Activity != WLPose::EActivity::None ? Shown : EWLGesture::None;
+		MissedLeft = 2.2f;
+	}
+	else if (MissedGesture != EWLGesture::None && Activity == WLPose::EActivity::None)
+	{
+		Shown = MissedGesture;
+		MissedLeft -= DeltaSeconds;
+		if (MissedLeft <= 0.f)
+		{
+			MissedGesture = EWLGesture::None;
+		}
+	}
 	// 38.2: the relay holds the gesture while the sender shows it; then it fades out like a local one
 	// (before, the timer never ran here and the arm never left the bar)
 	GestureClock.Follow(Shown != EWLGesture::None);
@@ -3234,7 +3331,7 @@ void AWLBike::TickRemote(float DeltaSeconds)
 		// five seconds — a rider toggling the gesture must not stack notes
 		APlayerController* Player = UGameplayStatics::GetPlayerController(this, 0);
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (Shown == EWLGesture::ThumbUp && Player && UWLProfile::Get().bChat && Now - LastCheerNote >= 5.0)
+		if (bSent && Shown == EWLGesture::ThumbUp && Player && UWLProfile::Get().bChat && Now - LastCheerNote >= 5.0)
 		{
 			LastCheerNote = Now;
 			if (AWLHud* PlayerHud = Cast<AWLHud>(Player->GetHUD()))
@@ -3253,9 +3350,9 @@ void AWLBike::TickRemote(float DeltaSeconds)
 	// legs in step with a normal ride instead of racing ahead.
 	LastCadence = WLPhysics::CadenceRpm(0.f, LastWatts);
 	// 38.9: the winner pose stops the legs here too; the relay keeps sending power, so only the crank waits
-	if (Shown != EWLGesture::Victory && LastCadence > 0.f)
+	if (Gesture != EWLGesture::Victory && LastCadence > 0.f)
 	{
-		CrankAngle = FMath::Fmod(CrankAngle - LastCadence / 60.f * UE_TWO_PI * RealDelta, UE_TWO_PI);
+		CrankAngle = FMath::Fmod(CrankAngle - FMath::Lerp(1.f, 0.4f, StopClock.Stop) * LastCadence / 60.f * UE_TWO_PI * RealDelta, UE_TWO_PI);
 	}
 	FollowRoad();
 	// 38.2: same posture rules as for bots, with thresholds in W/kg: the relay sends no FTP
@@ -3509,16 +3606,16 @@ void AWLBike::FinishRace(float Now)
 	const float TimeS = Now - Race.GoAt;
 	const int32 Place = Race.Finish(bBot ? BotName : FString(WLSettings::T(TEXT("Du"))), TimeS, !bBot);
 	// 38.9: the winner raises both arms (concept 3.10). The pose runs under four seconds, so it is over
-	// when the results list opens; a pose already started on the last 25 m continues. Online the relay
+	// when the results list opens; a pose already started before the line continues. Online the relay
 	// names the place later, so AWLHud::TickOnlineRace starts the victory there (Info.Place == 1)
-	// A leader who already raised the arms at 25 m keeps them: restarting the clock here would skip its
-	// fade-in (Start(true) sets Time = Fade) and snap the arms from the fading pose to full height. A
+	// A leader who already raised the arms before the line keeps them: restarting the clock here would skip its
+	// fade-in (Start(true) sets Time = FadeTime) and snap the arms from the fading pose to full height. A
 	// gesture the rider started at the line is left alone for the same reason: it plays out its three
 	// seconds instead of snapping into the victory
 	if (Place == 1 && bVictoryArmed && Gesture == EWLGesture::None)
 	{
 		StartGesture(EWLGesture::Victory);
-		bVictoryArmed = false;
+		bVictoryArmed = Gesture != EWLGesture::Victory;
 	}
 	if (!bBot)
 	{
@@ -3540,7 +3637,7 @@ bool AWLBike::IsRaceLeader() const
 	{
 		const AWLBike* Bike = Other.Get();
 		// A rider already at the line is ahead and blocks; leaving finishers out would crown a second
-		// rider still on the last 25 m behind the winner
+		// rider still short of the line behind the winner
 		if (Bike && Bike != this && Bike->bRacer && Bike->GetRaceProgressM() > Mine)
 		{
 			return false;

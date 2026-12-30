@@ -857,7 +857,7 @@ def prepare(figure, lod):
     # that this is the corner it is about to move.
     assert abs(corner.x) < 0.06 and corner.z < eye_c.z - 0.01, (
         "vertex %d is not the mouth corner: %s" % (R.MOUTH_CORNER, corner))
-    R.smile(body, corner)
+    R.smile(body, corner, 0.005)
     L = R.landmarks(body, eyes)
     # The rider's rig carries a ponytail chain (38.12) and build_rig expects its landmarks; the street figures
     # wear no ponytail mesh, but the bones belong to the skeleton the loops are authored on. A short chain

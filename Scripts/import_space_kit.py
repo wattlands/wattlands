@@ -103,27 +103,7 @@ if crew:
     crew.set_editor_property("physics_asset", None)
     unreal.EditorAssetLibrary.save_loaded_asset(crew)
 
-# The kit materials are imported without the usage flags UE needs for a mesh in a HISM: without them the
-# engine ignores the texture and draws the default material, so a ship in space reads as a black blob
-FIXED = 0
-for data in unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path(DEST, recursive=True):
-    kind = str(data.asset_class_path.asset_name)
-    if kind not in ("Material", "MaterialInstanceConstant", "MaterialInstance"):
-        continue
-    asset = unreal.load_asset(str(data.package_name))
-    # The kit's Atlas instances chain up to the shared Interchange default, so walk up to the real material
-    mat = asset
-    while not isinstance(mat, unreal.Material) and hasattr(mat, "get_editor_property"):
-        mat = mat.get_editor_property("parent")
-    if not isinstance(mat, unreal.Material):
-        continue
-    for usage in (unreal.MaterialUsage.MATUSAGE_NANITE, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES):
-        unreal.MaterialEditingLibrary.set_material_usage(mat, usage)
-    unreal.MaterialEditingLibrary.recompile_material(mat)
-    unreal.EditorAssetLibrary.save_loaded_asset(asset)
-    unreal.EditorAssetLibrary.save_loaded_asset(mat)
-    FIXED += 1
-unreal.log("WL space kit materials fixed: %d" % FIXED)
+# 116.3: the instancing and Nanite flags of the kit materials come from set_material_usage.py, after the last import
 
 # Print sizes so the scaling of hangar, ships and robots fits (cm)
 for data in unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path(DEST, recursive=True):

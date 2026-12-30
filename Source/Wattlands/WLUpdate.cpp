@@ -90,7 +90,7 @@ bool WLUpdate::IsInstallId(const FString& Text)
 	return true;
 }
 
-bool WLUpdate::Parse(const FString& Json, FInfo& Out)
+bool WLUpdate::Parse(const FString& Json, FInfo& Out, const FString& Os)
 {
 	Out = FInfo();
 	if (Json.Len() > 16384)
@@ -104,7 +104,7 @@ bool WLUpdate::Parse(const FString& Json, FInfo& Out)
 	}
 	// Only real JSON strings count (TryGetStringField would turn the number 1.4 into "1.4")
 	const TSharedPtr<FJsonValue> VersionValue = Root->TryGetField(TEXT("version"));
-	const TSharedPtr<FJsonValue> UrlValue = Root->TryGetField(TEXT("mac"));
+	const TSharedPtr<FJsonValue> UrlValue = Root->TryGetField(Os == TEXT("win") ? TEXT("win") : TEXT("mac"));
 	if (!VersionValue.IsValid() || VersionValue->Type != EJson::String || !IsVersion(VersionValue->AsString()))
 	{
 		return false;

@@ -59,7 +59,8 @@ def measures(part, points):
     if part == "frame":
         return {"saddle top": max(p[1] for p in points)}
     if part == "steered":
-        return {"bar half width": max(abs(p[0]) for p in points)}
+        # 128.3: forward reach (glTF -Z) too, the time trial bar once stayed 11 cm longer on the low level
+        return {"bar half width": max(abs(p[0]) for p in points), "bar reach": max(-p[2] for p in points)}
     radius = max(math.hypot(p[1], p[2]) for p in points)  # wheels and crankset turn around the X axis
     if part == "crank":
         # the game turns the crankset by the crank angle and expects the right arm forward (glTF -Z) as built
@@ -92,7 +93,8 @@ def check_bike(folder, slug):
             previous[part] = slots
             for name, value in measures(part, points).items():
                 ref = base.setdefault((part, name), value)
-                assert abs(value - ref) <= TOLERANCE, "bike_%s %s %s: %s %.3f m, low %.3f m" % (
+                # the low level leaves the brake levers out, up to 3 cm ahead of the bar
+                assert abs(value - ref) <= (0.035 if name == "bar reach" else TOLERANCE), "bike_%s %s %s: %s %.3f m, low %.3f m" % (
                     slug, part, level, name, value, ref)
         low, high = TRI_RANGES[level]
         assert low <= totals[level] <= high, "bike_%s %s: %d triangles, budget %d-%d" % (slug, level, totals[level], low, high)

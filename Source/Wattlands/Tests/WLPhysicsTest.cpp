@@ -13,6 +13,8 @@
 #include "WLBike.h"
 #include "Misc/AutomationTest.h"
 
+#include <limits>
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 using namespace WLPhysics;
@@ -1084,7 +1086,7 @@ bool FWLOncomingStepTest::RunTest(const FString& Parameters)
 		5163300.f, 1.f);
 	TestEqual(TEXT("without a lap nothing moves"), WLPhysics::OncomingStepCm(400.f, 800.f, 0.f), 400.f);
 	// A step that overflows to infinite must not move the rider to an undefined spot
-	const float Broken = TNumericLimits<float>::Max() * 2.f;
+	const float Broken = std::numeric_limits<float>::infinity();
 	TestEqual(TEXT("a broken step keeps the spot"), WLPhysics::OncomingStepCm(400.f, Broken, Lap), 400.f);
 	return true;
 }

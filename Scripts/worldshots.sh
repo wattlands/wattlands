@@ -6,7 +6,7 @@
 #   WL_WORLDS="Jungle City" ./Scripts/worldshots.sh   only some
 set -e
 ROOT=${0:A:h:h}
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}/Engine/Binaries/Mac/UnrealEditor"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}/Engine/Binaries/Mac/UnrealEditor"
 PROJECT="$ROOT/Wattlands.uproject"
 SHOTS="$ROOT/Saved/Screenshots/MacEditor"
 OUT="$ROOT/RawAssets/WorldShots"

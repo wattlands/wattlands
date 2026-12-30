@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "WLDownloads.h"
 #include "WLWorlds.h"
 #include "WLWorldStore.generated.h"
 
@@ -14,13 +15,13 @@ class FJsonObject;
 // tests (Wattlands.WorldStore.*) need no network and no pak.
 namespace WLWorldStore
 {
-	// One file of a world's pak set, as world.json lists it
-	struct FFile
-	{
-		FString Name;
-		int64 Size = 0;
-		FString Sha256; // lower-case hex
-	};
+	// 130.2: the file list, checks and download job live in WLDownloads, shared with the content store
+	using WLDownloads::FFile;
+	using WLDownloads::FSha256;
+	using WLDownloads::MaxFileBytes;
+	using WLDownloads::ValidFileName;
+	using WLDownloads::ParseFiles;
+	using WLDownloads::FinishFile;
 
 	// One entry of the index: the manifest, its files and the entry as JSON (written as world.json on install)
 	struct FOffer
@@ -42,15 +43,6 @@ namespace WLWorldStore
 		Failed,       // the last download or mount of it failed (the log says why)
 	};
 	const TCHAR* StateName(EState State);
-
-	// A file name inside <Id>/<version>/: ASCII letters, digits, _ . -, not starting with a dot, at most 128
-	// characters, a pak set extension (.pak, .ucas, .utoc). It becomes a path, so nothing else gets through.
-	bool ValidFileName(const FString& Name);
-
-	// The files of one index entry: valid names, each once, sizes from 1 byte to MaxFileBytes, a sha256 of 64
-	// hex digits, exactly one .pak
-	constexpr int64 MaxFileBytes = 16ll << 30;
-	bool ParseFiles(const FJsonObject& Entry, TArray<FFile>& Out, FString& Error);
 
 	// GET /worlds: {"worlds": [<world.json>, ...]}. False only without the list; a bad entry is dropped with a
 	// warning (WL store: ...) and the rest stays usable.
@@ -75,21 +67,6 @@ namespace WLWorldStore
 	// A world may only be unmounted and removed while none of its packages is the loaded level
 	bool CanRemove(const FString& Id, const FString& LoadedPackage);
 
-	// Second half of a downloaded file: it went to WLSaveFile::TempPath(Final); it replaces Final only with the
-	// expected size and hash, otherwise it is deleted. Error says what did not match.
-	bool FinishFile(const FString& Final, int64 Received, const FString& Sha256, const FFile& Expected, FString& Error);
-
-	// SHA-256 in pieces (OpenSSL from the engine), for a download that never sits in memory whole
-	class FSha256
-	{
-	public:
-		FSha256();
-		~FSha256();
-		void Update(const uint8* Data, int64 Bytes);
-		FString FinalHex(); // lower-case hex; the hasher is spent afterwards
-	private:
-		void* Context = nullptr;
-	};
 }
 
 // The download store: index, download, mount, remove. One download at a time.
@@ -132,8 +109,7 @@ private:
 		TArray<FString> Paks;
 	};
 
-	void StartFile();
-	void FileDone(bool bConnected, int32 Status);
+	void TransferDone(bool bOk, const FString& Error);
 	void Fail(const FString& Why);
 	void ScanAndMount();
 	bool Mount(const FWLWorld& World);

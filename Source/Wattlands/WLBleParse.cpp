@@ -294,3 +294,159 @@ bool WLBleParse::ClickButton(const uint8* Data, int32 Size, bool& bOutPlus, bool
 	}
 	return bSeen;
 }
+
+TArray<uint8> WLBleParse::ClickV2Open()
+{
+	return { 'R', 'i', 'd', 'e', 'O', 'n', 0x02, 0x03 };
+}
+
+TArray<uint8> WLBleParse::ClickV2Step1()
+{
+	return { 0x00, 0x08, 0x00 };
+}
+
+TArray<uint8> WLBleParse::ClickV2Step2()
+{
+	return { 0x00, 0x08, 0x10 };
+}
+
+TArray<uint8> WLBleParse::ClickV2Ack()
+{
+	return { 0xFF, 0x04, 0x00 };
+}
+
+TArray<uint8> WLBleParse::ClickReset()
+{
+	return { 0x18 };
+}
+
+bool WLBleParse::ClickV2Button(const uint8* Data, int32 Size, uint32& OutPressed)
+{
+	OutPressed = 0;
+	if (!NeedBytes(Data, Size, 0, 1) || Data[0] != 0x23)
+	{
+		return false;
+	}
+	// protobuf body: field 1 (varint) carries the mask; other fields (analog paddles of a Ride) are skipped
+	int32 Index = 1;
+	while (Index < Size)
+	{
+		uint32 Key = 0;
+		if (!ReadVarint(Data, Size, Index, Key) || Key == 0)
+		{
+			return false;
+		}
+		const uint32 Field = Key >> 3;
+		switch (Key & 7)
+		{
+		case 0:
+		{
+			uint32 Value = 0;
+			if (!ReadVarint(Data, Size, Index, Value))
+			{
+				return false;
+			}
+			if (Field == 1)
+			{
+				OutPressed = (~Value) & ClickKnown;
+				return true;
+			}
+			break;
+		}
+		case 1: Index += 8; break;
+		case 2:
+		{
+			uint32 Length = 0;
+			if (!ReadVarint(Data, Size, Index, Length) || Length > static_cast<uint32>(Size - Index))
+			{
+				return false;
+			}
+			Index += static_cast<int32>(Length);
+			break;
+		}
+		case 5: Index += 4; break;
+		default: return false;
+		}
+	}
+	return false;
+}
+
+bool WLBleParse::ClickV2Challenge(const uint8* Data, int32 Size)
+{
+	return NeedBytes(Data, Size, 0, 2) && Data[0] == 0xFF && Data[1] == 0x03;
+}
+
+bool WLBleParse::ClickV2Stopped(const uint8* Data, int32 Size)
+{
+	// FF 05 00 EA 05 <len> <protobuf>: field 2 is the lock state; 0 right after the start (the pod is fine),
+	// 1 when it stopped sending buttons (locked without a Zwift unlock), field 3 the countdown value.
+	// FF 05 00 FA 05 is a periodic heartbeat with other fields (measured on a real pair, field 2 is no state).
+	if (!NeedBytes(Data, Size, 0, 6) || Data[0] != 0xFF || Data[1] != 0x05 || Data[2] != 0x00
+		|| Data[3] != 0xEA || Data[4] != 0x05)
+	{
+		return false;
+	}
+	int32 Index = 6;
+	while (Index < Size)
+	{
+		uint32 Key = 0;
+		if (!ReadVarint(Data, Size, Index, Key) || Key == 0)
+		{
+			return false;
+		}
+		const uint32 Field = Key >> 3;
+		switch (Key & 7)
+		{
+		case 0:
+		{
+			uint32 Value = 0;
+			if (!ReadVarint(Data, Size, Index, Value))
+			{
+				return false;
+			}
+			if (Field == 2)
+			{
+				return Value != 0;
+			}
+			break;
+		}
+		case 1: Index += 8; break;
+		case 2:
+		{
+			uint32 Length = 0;
+			if (!ReadVarint(Data, Size, Index, Length) || Length > static_cast<uint32>(Size - Index))
+			{
+				return false;
+			}
+			Index += static_cast<int32>(Length);
+			break;
+		}
+		case 5: Index += 4; break;
+		default: return false;
+		}
+	}
+	return false;
+}
+
+uint32 WLBleParse::FClickButtons::Update(int32 Link, uint32 Pressed)
+{
+	if (Link < 0 || Link > 1)
+	{
+		return 0;
+	}
+	Pressed &= ClickKnown;
+	const uint32 Before = Held[Link];
+	Held[Link] = Pressed;
+	const uint32 Other = Held[1 - Link];
+	// ponytail: a release still in flight on the other pod can swallow a very fast re-press of the same
+	// button (~one frame); the pod's burst repeats make that rare. Per-button release timestamps if it ever shows.
+	return Pressed & ~Before & ~Other;
+}
+
+void WLBleParse::FClickButtons::Reset(int32 Link)
+{
+	if (Link >= 0 && Link <= 1)
+	{
+		Held[Link] = 0;
+	}
+}

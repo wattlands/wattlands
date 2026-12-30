@@ -77,19 +77,21 @@
 <h3 id="voraussetzungen">Voraussetzungen</h3>
 
 <dl class="terms">
-<dt>Rechner</dt><dd>Mac mit Apple Silicon (arm64) und einer Grafik, die Metal unterstützt. Fassung 1.4 wird für macOS ausgeliefert.</dd>
-<dt>Platz</dt><dd>Rund 2,8 GB für die Installation, das DMG ist 2,3 GB groß.</dd>
+<dt>Rechner</dt><dd>Mac mit Apple Silicon (arm64) und einer Grafik, die Metal unterstützt, oder ein PC mit Windows 10 oder 11 (64 Bit) und einer Grafikkarte mit DirectX 12. Auf älteren Laptops mit eingebauter Grafik und 4 GB Arbeitsspeicher startet das Spiel, ruckelt aber deutlich. Die Sella Ronda gibt es vorerst nur für den Mac.</dd>
+<dt>Platz</dt><dd>Rund 760 MB für das Programm (Windows: rund 650 MB); die Basisinhalte (6 Pakete, rund 1,7 GB: gemeinsame Assets sowie Dschungel und Großstadt) lädt der erste Start dazu. Die übrigen acht Welten lädst du bei Bedarf auf der Weltenseite nach (zusammen rund 310 MB). Das DMG ist rund 350 MB groß, der Installer für Windows rund 310 MB.</dd>
 <dt>Trainer</dt><dd>Ein Trainer oder Leistungsmesser mit Bluetooth. Steuerbare Trainer (FTMS) übernehmen Steigung und ERG-Vorgaben; ein reiner Leistungsmesser funktioniert ebenfalls, dann fährst du nach Gefühl.</dd>
 <dt>Puls</dt><dd>Optional ein Brustgurt. Ohne Gurt bleibt die Pulsanzeige leer, die Fahrt läuft trotzdem.</dd>
-<dt>Netz</dt><dd>Für das Online-Fahren, zum Laden der Sella Ronda und beim Start für die Frage, ob es eine neue Version gibt. Alles andere läuft ohne Verbindung.</dd>
+<dt>Netz</dt><dd>Für den ersten Start (er lädt die Basisinhalte, rund 1,7 GB), für das Nachladen der übrigen Welten, für das Online-Fahren, zum Laden der Sella Ronda und beim Start für die Frage, ob es eine neue Version gibt. Danach läuft das Spiel offline.</dd>
 </dl>
 
 <h3 id="erster-start">Der erste Start</h3>
 
 <ol>
+  <li><strong>Windows:</strong> Öffne die geladene Setup-Datei und folge dem Installer; er richtet Wattlands nur für dich ein und braucht keine Administratorrechte. Danach startest du es über das Startmenü. Der Installer ist nicht signiert; warnt Windows, klicke auf <strong>Weitere Informationen</strong> und dann auf <strong>Trotzdem ausführen</strong>. Weiter geht es mit dem Laden der Basisinhalte, die nächsten drei Schritte gelten nur für den Mac.</li>
   <li>Öffne das DMG und ziehe <strong>Wattlands.app</strong> auf <strong>Programme</strong>.</li>
   <li>Wirf das Image aus und starte Wattlands aus Programme. macOS fragt beim ersten Mal nach der Bluetooth-Berechtigung — ohne sie findet das Spiel keinen Trainer; wähle deinen Trainer unter <strong>Geräte</strong>, das Spiel verbindet sich direkt über Bluetooth.</li>
   <li>Beim ersten Start blockiert macOS die App: die Warnung schließen, dann in den Systemeinstellungen unter <strong>Datenschutz und Sicherheit</strong> ganz unten auf <strong>Dennoch öffnen</strong> klicken und mit <strong>Öffnen</strong> bestätigen. Die App ist nicht bei Apple notarisiert; ab dem zweiten Start öffnet sie sich normal. Wer die Sperre lieber vorher aufhebt, entfernt sie im Terminal mit <code>xattr -dr com.apple.quarantine Wattlands.app</code>.</li>
+  <li>Beim ersten Start lädt das Spiel die Basisinhalte (6 Pakete, rund 1,7 GB: gemeinsame Assets sowie Dschungel und Großstadt) mit Fortschrittsanzeige auf dem Ladebildschirm. Dafür brauchst du eine Internetverbindung; danach startet das Spiel offline. Die übrigen Welten lädst du bei Bedarf auf der Weltenseite nach. Bricht der Download ab, versuchst du es mit <kbd>Enter</kbd> erneut.</li>
   <li>Das Spiel öffnet den Startbildschirm mit vier Schritten: <strong>Geräte</strong>, <strong>Modus</strong>, <strong>Welt</strong>, <strong>Strecke</strong>.</li>
   <li>Verbinde im ersten Schritt deine Geräte. Wenn du nur schauen willst, starte in den Testmodus — du fährst dann mit einer festen Leistung.</li>
   <li>Wähle Modus, Welt und Strecke, und es geht los.</li>
@@ -102,12 +104,13 @@
 
 <div class="note limit">
 <span class="label">Wo die Dateien liegen</span>
-<p>Die fertige App läuft in der macOS-Sandbox. Profil, Fahrten und Protokolle liegen deshalb nicht im Programmordner, sondern unter <code>~/Library/Containers/de.wattlands.Wattlands/Data/Library/</code>: Profil und Fahrten unter <code>Application Support/Epic/Wattlands/Saved</code>, die Protokolle unter <code>Logs/Wattlands</code>. Wer das Spiel aus dem Quelltext im Editor startet, hat ein zweites, getrenntes Profil in <code>Saved</code> des Projektordners.</p>
+<p>Die fertige App läuft in der macOS-Sandbox. Profil, Fahrten und Protokolle liegen deshalb nicht im Programmordner, sondern unter <code>~/Library/Containers/de.wattlands.Wattlands/Data/Library/</code>: Profil, Fahrten und heruntergeladene Inhalte unter <code>Application Support/Epic/Wattlands/Saved</code> (die Packs in <code>Saved/Content</code> darin), die Protokolle unter <code>Logs/Wattlands</code>. Wer das Spiel aus dem Quelltext im Editor startet, hat ein zweites, getrenntes Profil in <code>Saved</code> des Projektordners.</p>
+<p>Unter Windows liegt alles unter <code>%LOCALAPPDATA%\Wattlands\Saved</code>, die Protokolle darin unter <code>Logs</code>. Entfernen kannst du Wattlands in den Windows-Einstellungen unter „Apps“. Dabei fragt es, ob auch Profil, Fahrten und geladene Welten gelöscht werden sollen; mit Nein bleiben sie erhalten.</p>
 </div>
 
 <div class="note">
 <span class="label">Neue Versionen</span>
-<p>Gibt es eine neue Version, sagt es das Spiel beim Start und zeigt im Hauptmenü die Zeile „Neue Version … verfügbar“; <kbd>Enter</kbd> öffnet den Download. Zieh die neue App über die alte, Profil und Fahrten bleiben erhalten. Die Sella Ronda lädst du danach auf der Weltenseite neu.</p>
+<p>Gibt es eine neue Version, sagt es das Spiel beim Start und zeigt im Hauptmenü die Zeile „Neue Version … verfügbar“; <kbd>Enter</kbd> öffnet den Download. Zieh die neue App über die alte (Windows: beende das Spiel und öffne die neue Setup-Datei, sie ersetzt die alte Version), Profil, Fahrten und Inhalte bleiben erhalten; nach dem Update lädt das Spiel nur die Pakete neu, deren Inhalt sich geändert hat. Die Sella Ronda lädst du auf der Weltenseite neu, wenn sie nicht mehr zur Version passt.</p>
 </div>
 
 <h2 id="geraete"><span class="num">03</span>Geräte verbinden</h2>
@@ -191,7 +194,7 @@
 <caption>Alle Tasten der Fahrt. Am Gamepad gilt die mittlere Spalte.</caption>
 <thead><tr><th>Taste</th><th>Gamepad</th><th>Wirkung</th></tr></thead>
 <tbody>
-<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Steuerkreuz</td><td>Leistung erhöhen / senken; im Workout mit Trainer stattdessen die Workout-Basis um je ein Prozent (bis ±10)</td></tr>
+<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Steuerkreuz</td><td>Leistung erhöhen / senken; im Workout mit Trainer stattdessen die Workout-Basis um je ein Prozent (10 bis 200)</td></tr>
 <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>linker Stick</td><td>Spur wechseln; vor einer Abzweigung nimmt die Richtung zur Abzweigung sie</td></tr>
 <tr><td><kbd>Bild&nbsp;auf</kbd> / <kbd>Bild&nbsp;ab</kbd></td><td>R1 / L1</td><td>Gang 1 bis 12, nur mit Trainer</td></tr>
 <tr><td><kbd>Shift</kbd></td><td>L2</td><td>bremsen</td></tr>
@@ -229,7 +232,7 @@
 
 <h2 id="welten"><span class="num">05</span>Welten</h2>
 
-<p>Zehn Welten sind eingebaut, die Sella Ronda lädst du im Spiel dazu: Sie steht auf der Weltenseite als eigene Zeile, <kbd>Enter</kbd> lädt sie herunter. Dafür brauchst du nur eine Internetverbindung, kein Konto. Gibt es später eine neue Fassung, bietet dieselbe Zeile das Update an; steht dort „Update nötig“, passt die Welt nicht zu deiner Spielversion. Jede Welt öffnet sich mit einem Level; fahren kannst du ab Level 1 in der ersten. Die Welten wählst du in einer Leiste aus Vorschaubildern; die gewählte steht groß daneben, mit dem Verlauf ihrer Runde. Gesperrte Welten nennen das Level, ab dem sie offen sind.</p>
+<p>Zehn Welten sind eingebaut. Dschungel und Großstadt sind sofort da; die übrigen acht (Alpen, Küste, Wüste, Eis, Neon, Raumstation, Dörfer, Stelvio) lädst du bei Bedarf auf der Weltenseite nach: Wähle die Welt, die Zeile nennt ihre Größe, und unter dem Bild steht „Enter: laden“. <kbd>Enter</kbd> lädt das Paket herunter und hängt es ein; ein weiteres <kbd>Enter</kbd> öffnet die Welt. Dafür brauchst du nur eine Internetverbindung, kein Konto. Gibt es später eine neue Fassung, lädt der nächste Start das Update der installierten Welten. Die Sella Ronda (vorerst nur Mac) steht zusätzlich als eigene Zeile auf der Weltenseite, <kbd>Enter</kbd> lädt sie herunter; steht dort „Update nötig“, passt die Welt nicht zu deiner Spielversion. Jede Welt öffnet sich mit einem Level; fahren kannst du ab Level 1 in der ersten. Die Welten wählst du in einer Leiste aus Vorschaubildern; die gewählte steht groß daneben, mit dem Verlauf ihrer Runde. Gesperrte Welten nennen das Level, ab dem sie offen sind.</p>
 
 <figure>
   <img src="img/welten.jpg" alt="Weltauswahl: die gewählte Welt Dschungel groß mit Vorschaubild, daneben die Karte ihrer Runde, darunter Vorschaubilder der anderen Welten und die Zeile für die Sella Ronda" width="1400" height="788">
@@ -296,7 +299,7 @@
 
 <p>Die zwölf Einheiten der Kategorie <em>Heart Rate</em> trainieren nach Herzfrequenz statt nach Watt: Jeder Abschnitt hat ein Pulsband in Prozent deiner maximalen Herzfrequenz, von der lockeren Erholung über Grundlage, Tempo und Schwelle bis zu kurzen Intervallen, Leiter und Steigerung. Im ERG-Modus startet ein Pulsabschnitt bei einer Schätzung aus der Bandmitte und verschiebt die Watt dann langsam, bis dein Puls im Band liegt; das HUD nennt ihn <em>Pulsziel</em> und zeigt Band (z. B. 118–133 bpm) und Istpuls. Dafür brauchst du einen Pulsgurt; ohne ihn hält der Trainer die Schätzung. Eigene Workouts mit Pulsband (aus einer anderen App als <code>.fit</code> exportiert oder als <code>.zwo</code> mit <code>HeartLow</code>/<code>HeartHigh</code> in bpm oder <code>HeartLowPct</code>/<code>HeartHighPct</code> in Prozent deiner maximalen Herzfrequenz) funktionieren genauso.</p>
 
-<p>Mit den Pfeiltasten <kbd>↑</kbd> und <kbd>↓</kbd> verschiebst du im Workout die Basis um je ein Prozent, höchstens zehn Prozent nach oben oder unten — praktisch, wenn ein Tag stärker oder schwächer läuft als geplant. <kbd>N</kbd> überspringt den laufenden Abschnitt. Drei Sekunden vor jedem Wechsel piept es, beim Wechsel zeigt die Bildmitte zwei Sekunden lang <em>Go</em> oder <em>Rest</em>, und am Ende steht <em>Workout beendet</em> mit der gutgeschriebenen Erfahrung; danach fährst du frei weiter.</p>
+<p>Mit den Pfeiltasten <kbd>↑</kbd> und <kbd>↓</kbd> verschiebst du im Workout die Basis um je ein Prozent, von 10 bis 200 Prozent — praktisch, wenn ein Tag stärker oder schwächer läuft als geplant. <kbd>N</kbd> überspringt den laufenden Abschnitt. Drei Sekunden vor jedem Wechsel piept es, beim Wechsel zeigt die Bildmitte zwei Sekunden lang <em>Go</em> oder <em>Rest</em>, und am Ende steht <em>Workout beendet</em> mit der gutgeschriebenen Erfahrung; danach fährst du frei weiter.</p>
 
 <p>Eigene Einheiten legst du als <code>.zwo</code>-Datei in den Ordner <code>Workouts</code> — Pflicht sind ein Name und mindestens ein Abschnitt. Fehlt ein Tag, erscheint die Einheit unter <em>Weitere</em>. Aus einer anderen Trainings-App exportierte Workouts funktionieren genauso, solange sie dem Format folgen.</p>
 
@@ -404,7 +407,7 @@
 <h2 id="probleme"><span class="num">13</span>Wenn etwas nicht läuft</h2>
 
 <dl class="terms">
-<dt>Kein Trainer in der Liste</dt><dd>Prüfe die Bluetooth-Berechtigung in den Systemeinstellungen — macOS fragt beim ersten Start für Wattlands selbst danach. Ist der Trainer noch mit einer anderen App verbunden, trenne ihn dort. Bei einem steuerbaren Trainer lohnt ein Blick, ob er eingeschaltet und nicht im Standby ist.</dd>
+<dt>Kein Trainer in der Liste</dt><dd>Prüfe auf dem Mac die Bluetooth-Berechtigung in den Systemeinstellungen — macOS fragt beim ersten Start für Wattlands selbst danach. Unter Windows muss Bluetooth eingeschaltet sein. Ist der Trainer noch mit einer anderen App verbunden, trenne ihn dort. Bei einem steuerbaren Trainer lohnt ein Blick, ob er eingeschaltet und nicht im Standby ist.</dd>
 <dt>Im HUD steht „Tastatur“ statt „Trainer“</dt><dd>Das ist die Leistungsquelle: Ohne Trainer-Daten übernehmen nach drei Sekunden die Pfeiltasten. Prüfe den Leistungs-Kanal auf der Geräteseite; sobald wieder Watt vom Trainer kommen, zeigt das HUD „Trainer“ und die Pfeiltasten treten zurück.</dd>
 <dt>Keine Watt, obwohl der Trainer verbunden ist</dt><dd>Die Kachel <strong>Leistung</strong> muss ein Gerät nennen, nicht <em>Automatisch</em> oder <em>Aus</em>. Ein Leistungsmesser ohne Steuerung liefert trotzdem Watt; steht der Kanal auf einem falschen Gerät, findest du das richtige über <kbd>Enter</kbd> in der Liste.</dd>
 <dt>Steigungen kommen nicht am Trainer an</dt><dd>Drei Ursachen: Die Kachel <strong>Steuerung</strong> ist leer oder der Trainer kann keine Steigung stellen (kein FTMS) — dann bleibt nur der Widerstand aus. Oder die <strong>Trainer-Schwierigkeit</strong> steht auf 0 Prozent. Oder im Workout läuft ERG: Dort gibt das Spiel Watt vor, keine Steigung.</dd>
@@ -419,7 +422,7 @@
 
 <h2 id="ueber"><span class="num">14</span>Über dieses Handbuch</h2>
 
-<p>Dieses Handbuch beschreibt Fassung 1.4, Stand 27. Dezember 2026. Das Handbuch liegt auf Deutsch und Englisch vor. Das Entwicklerhandbuch ist ein eigenes Buch und beschreibt, wie das Spiel gebaut ist.</p>
+<p>Dieses Handbuch beschreibt Fassung 1.5, Stand 28. Dezember 2026. Das Handbuch liegt auf Deutsch und Englisch vor. Das Entwicklerhandbuch ist ein eigenes Buch und beschreibt, wie das Spiel gebaut ist.</p>
 
 <p>Die Welten und Modelle sind selbst gebaut oder stammen aus freien Quellen (CC0, teils CC BY 4.0 mit Namensnennung); Straßendecals und Wiesenpflanzen kommen von Fab und liegen nur im Spiel, nie als Rohdatei daneben. Die vollständige Liste mit Quellen und Lizenzen steht in <code>CREDITS.md</code> neben dem Spiel.</p>
 
@@ -427,8 +430,8 @@
 </div>
 
 <footer class="bookfoot">
-  <span>Wattlands 1.4 · Benutzerhandbuch</span>
-  <span>Stand 27. Dezember 2026</span>
+  <span>Wattlands 1.5 · Benutzerhandbuch</span>
+  <span>Stand 28. Dezember 2026</span>
 </footer>
 </div>
 
@@ -487,19 +490,21 @@
 <h3 id="en-requirements">Requirements</h3>
 
 <dl class="terms">
-<dt>Computer</dt><dd>A Mac with Apple Silicon (arm64) and a graphics chip that supports Metal. Version 1.4 ships for macOS.</dd>
-<dt>Space</dt><dd>About 2.8 GB installed; the DMG is 2.3 GB.</dd>
+<dt>Computer</dt><dd>A Mac with Apple Silicon (arm64) and a graphics chip that supports Metal, or a PC with Windows 10 or 11 (64-bit) and a graphics card with DirectX 12. On older laptops with integrated graphics and 4 GB of memory the game starts but stutters a lot. The Sella Ronda is Mac only for now.</dd>
+<dt>Space</dt><dd>About 760 MB for the app (Windows: about 650 MB); the first start downloads the base content (6 packs, about 1.7 GB: shared assets plus Jungle and City). The other eight worlds download on demand in the world page (about 310 MB in total). The DMG is about 350 MB, the installer for Windows about 310 MB.</dd>
 <dt>Trainer</dt><dd>A trainer or power meter with Bluetooth. Controllable trainers (FTMS) follow gradient and ERG targets; a plain power meter works as well, and you then ride by feel.</dd>
 <dt>Heart rate</dt><dd>Optionally a chest strap. Without one the heart rate display stays empty and the ride runs all the same.</dd>
-<dt>Network</dt><dd>For riding online, for downloading the Sella Ronda and, at the start, to ask whether there is a new version. Everything else runs without a connection.</dd>
+<dt>Network</dt><dd>For the first start (it downloads the base content, about 1.7 GB), for downloading the other worlds, for riding online, for downloading the Sella Ronda and, at the start, to ask whether there is a new version. After that the game runs offline.</dd>
 </dl>
 
 <h3 id="en-first-start">The first start</h3>
 
 <ol>
+  <li><strong>Windows:</strong> open the downloaded setup file and follow the installer; it sets Wattlands up for your user only and needs no administrator rights. Then start it from the start menu. The installer is not signed; if Windows warns you, click <strong>More info</strong> and then <strong>Run anyway</strong>. Go on with the download of the base content, the next three steps are for the Mac only.</li>
   <li>Open the DMG and drag <strong>Wattlands.app</strong> onto <strong>Applications</strong>.</li>
   <li>Eject the image and start Wattlands from Applications. On first launch macOS asks for Bluetooth permission — without it the game finds no trainer; pick your trainer under <strong>Devices</strong>, the game connects over Bluetooth directly.</li>
   <li>On the first start macOS blocks the app: close the warning, then open System Settings, <strong>Privacy &amp; Security</strong>, scroll down, click <strong>Open Anyway</strong> and confirm with <strong>Open</strong>. The app is not notarised by Apple; from the second start it opens normally. To lift the block beforehand, remove it in the terminal with <code>xattr -dr com.apple.quarantine Wattlands.app</code>.</li>
+  <li>On the first start the game downloads the base content (6 packs, about 1.7 GB: shared assets plus Jungle and City) with a progress display on the loading screen. This needs an internet connection once; after that the game starts offline. Download the other worlds on demand in the world page. If the download breaks off, press <kbd>Enter</kbd> to try again.</li>
   <li>The game opens a start screen with four steps: <strong>Devices</strong>, <strong>Mode</strong>, <strong>World</strong>, <strong>Route</strong>.</li>
   <li>Connect your devices in the first step. If you only want to look around, start in test mode — you then ride at a fixed power.</li>
   <li>Pick mode, world and route, and off you go.</li>
@@ -512,12 +517,13 @@
 
 <div class="note limit">
 <span class="label">Where the files live</span>
-<p>The finished app runs in the macOS sandbox. Profile, rides and logs therefore do not sit in the program folder but under <code>~/Library/Containers/de.wattlands.Wattlands/Data/Library/</code>: profile and rides under <code>Application Support/Epic/Wattlands/Saved</code>, the logs under <code>Logs/Wattlands</code>. Starting the game from the source in the editor gives a second, separate profile in the project's <code>Saved</code> folder.</p>
+<p>The finished app runs in the macOS sandbox. Profile, rides and logs therefore do not sit in the program folder but under <code>~/Library/Containers/de.wattlands.Wattlands/Data/Library/</code>: profile, rides and downloaded content under <code>Application Support/Epic/Wattlands/Saved</code> (the packs in <code>Saved/Content</code> inside it), the logs under <code>Logs/Wattlands</code>. Starting the game from the source in the editor gives a second, separate profile in the project's <code>Saved</code> folder.</p>
+<p>On Windows everything sits under <code>%LOCALAPPDATA%\Wattlands\Saved</code>, the logs in <code>Logs</code> inside it. Remove Wattlands in the Windows settings under “Apps”. It asks whether to delete your profile, rides and downloaded worlds, too; choose No to keep them.</p>
 </div>
 
 <div class="note">
 <span class="label">New versions</span>
-<p>When a new version is out, the game says so at the start and shows a row for it in the main menu; <kbd>Enter</kbd> opens the download. Drag the new app over the old one, your profile and rides stay. Then download the Sella Ronda again on the world page.</p>
+<p>When a new version is out, the game says so at the start and shows a row for it in the main menu; <kbd>Enter</kbd> opens the download. Drag the new app over the old one (Windows: quit the game and open the new setup file, it replaces the old version), your profile, rides and content stay; after the update the game downloads only the packs whose content changed. Download the Sella Ronda again on the world page if it no longer fits the version.</p>
 </div>
 
 <h2 id="en-devices"><span class="num">03</span>Connecting devices</h2>
@@ -601,7 +607,7 @@
 <caption>Every key of the ride. The second column is the gamepad.</caption>
 <thead><tr><th>Key</th><th>Gamepad</th><th>Effect</th></tr></thead>
 <tbody>
-<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>D-pad</td><td>raise / lower the power; in a workout with a trainer instead the workout base by one percent each (up to ±10)</td></tr>
+<tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>D-pad</td><td>raise / lower the power; in a workout with a trainer instead the workout base by one percent each (10 to 200)</td></tr>
 <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>left stick</td><td>change lane; before a junction the direction towards the junction takes it</td></tr>
 <tr><td><kbd>Page&nbsp;Up</kbd> / <kbd>Page&nbsp;Down</kbd></td><td>R1 / L1</td><td>gear 1 to 12, only with a trainer</td></tr>
 <tr><td><kbd>Shift</kbd></td><td>L2</td><td>brake</td></tr>
@@ -639,7 +645,7 @@
 
 <h2 id="en-worlds"><span class="num">05</span>Worlds</h2>
 
-<p>Ten worlds are built in, the Sella Ronda is an extra download inside the game: it has a row of its own on the world page, and <kbd>Enter</kbd> downloads it. All it needs is an internet connection, no account. When a newer version comes out, the same row offers the update; “Update needed” means the world does not fit your version of the game. Each world opens at a level; the first one is rideable from level 1. The worlds sit in a strip of preview pictures; the selected one stands large beside them, with the map of its loop. Locked worlds name the level at which they open.</p>
+<p>Ten worlds are built in. Jungle and City are there right away; the other eight (Alps, Coast, Desert, Ice, Neon, Station, Villages, Stelvio) download on demand in the world page: pick the world, the row names its size, and under the picture it says “Enter: download”. <kbd>Enter</kbd> downloads the pack and mounts it; pressing <kbd>Enter</kbd> again loads the world. All it needs is an internet connection, no account. When a newer version comes out, the next start updates the installed worlds. The Sella Ronda (Mac only for now) is an extra row on the world page, and <kbd>Enter</kbd> downloads it; “Update needed” means the world does not fit your version of the game. Each world opens at a level; the first one is rideable from level 1. The worlds sit in a strip of preview pictures; the selected one stands large beside them, with the map of its loop. Locked worlds name the level at which they open.</p>
 
 <figure>
   <img src="img/welten.jpg" alt="World picker: the selected world Jungle large with a preview picture, the map of its loop beside it, a strip of the other worlds' preview pictures and the Sella Ronda row below" width="1400" height="788">
@@ -706,7 +712,7 @@
 
 <p>The twelve sessions of the <em>Heart Rate</em> category train by heart rate instead of power: every block has a heart-rate band as a share of your maximum heart rate, from easy recovery through base, tempo and threshold to short intervals, a ladder and a progression. In ERG mode a heart-rate block starts from an estimate at the middle of the band and then slowly shifts the watts until your pulse is inside the band; the HUD calls it <em>Heart rate target</em> and shows the band (e.g. 118–133 bpm) next to your actual heart rate. This needs a chest strap; without one the trainer holds the estimate. Your own sessions with a heart-rate band (exported from another app as <code>.fit</code>, or a <code>.zwo</code> with <code>HeartLow</code>/<code>HeartHigh</code> in bpm or <code>HeartLowPct</code>/<code>HeartHighPct</code> as a share of your maximum heart rate) work the same way.</p>
 
-<p>With the arrow keys <kbd>↑</kbd> and <kbd>↓</kbd> you shift the base in a workout by one percent each, at most ten percent up or down — handy when a day runs stronger or weaker than planned. <kbd>N</kbd> skips the running block. Three seconds before every change a beep sounds, at the change the middle of the screen shows <em>Go</em> or <em>Rest</em> for two seconds, and at the end <em>Workout finished</em> shows the experience credited; afterwards you ride on freely.</p>
+<p>With the arrow keys <kbd>↑</kbd> and <kbd>↓</kbd> you shift the base in a workout by one percent each, from 10 to 200 percent — handy when a day runs stronger or weaker than planned. <kbd>N</kbd> skips the running block. Three seconds before every change a beep sounds, at the change the middle of the screen shows <em>Go</em> or <em>Rest</em> for two seconds, and at the end <em>Workout finished</em> shows the experience credited; afterwards you ride on freely.</p>
 
 <p>Your own sessions go into the <code>Workouts</code> folder as a <code>.zwo</code> file — a name and at least one block are required. If a tag is missing, the session appears under <em>Others</em>. Workouts exported from another training app work the same way as long as they follow the format.</p>
 
@@ -814,7 +820,7 @@
 <h2 id="en-trouble"><span class="num">13</span>When something is wrong</h2>
 
 <dl class="terms">
-<dt>No trainer in the list</dt><dd>Check the Bluetooth permission in System Settings — on the first start macOS asks for it for Wattlands itself. If the trainer is still connected to another app, disconnect it there. With a controllable trainer it is worth checking whether it is switched on and not in standby.</dd>
+<dt>No trainer in the list</dt><dd>On the Mac check the Bluetooth permission in System Settings — on the first start macOS asks for it for Wattlands itself. On Windows Bluetooth has to be switched on. If the trainer is still connected to another app, disconnect it there. With a controllable trainer it is worth checking whether it is switched on and not in standby.</dd>
 <dt>The HUD says “Keyboard” instead of “Trainer”</dt><dd>That is the power source: without trainer data the arrow keys take over after three seconds. Check the power channel on the device page; as soon as watts come from the trainer again, the HUD shows “Trainer” and the arrow keys step back.</dd>
 <dt>No watts although the trainer is connected</dt><dd>The <strong>Power</strong> tile must name a device, not <em>Automatic</em> or <em>Off</em>. A power meter without control still delivers watts; if the channel points at the wrong device, <kbd>Enter</kbd> in the list finds the right one.</dd>
 <dt>Gradients do not reach the trainer</dt><dd>Three causes: the <strong>Control</strong> tile is empty or the trainer cannot set a gradient (no FTMS) — then only the resistance is missing. Or the <strong>trainer difficulty</strong> stands at 0 percent. Or a workout is running in ERG: there the game sets watts, not gradient.</dd>
@@ -828,7 +834,7 @@
 
 <h2 id="en-about"><span class="num">14</span>About this handbook</h2>
 
-<p>This handbook describes version 1.4, as of 27 December 2026. The handbook is available in German and English. The developer handbook is a separate book and describes how the game is built.</p>
+<p>This handbook describes version 1.5, as of 28 December 2026. The handbook is available in German and English. The developer handbook is a separate book and describes how the game is built.</p>
 
 <p>The worlds and models are made in-house or come from free sources (CC0, some CC BY 4.0 with attribution); road decals and meadow plants are from Fab and exist only in the game, never as raw files next to it. The full list with sources and licenses sits in <code>CREDITS.md</code> next to the game.</p>
 
@@ -837,8 +843,8 @@
 </div>
 
 <footer class="bookfoot">
-  <span>Wattlands 1.4 · User Handbook</span>
-  <span>As of 27 December 2026</span>
+  <span>Wattlands 1.5 · User Handbook</span>
+  <span>As of 28 December 2026</span>
 </footer>
 </div>
 

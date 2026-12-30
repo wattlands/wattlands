@@ -79,6 +79,27 @@ bool FWLHudRideActionsTest::RunTest(const FString& Parameters)
 	// No workout at all: E must not toggle ERG on a free ride
 	TestFalse(TEXT("E without a workout"), AWLHud::RideActionEnabled(ERideAction::ErgToggle, Ride));
 
+	// 131.1: the Click's up/down (and + / -) shift gears only while ERG does not hold the watts
+	TestTrue(TEXT("Click gears in SIM"), AWLHud::ClickGearEnabled(Ride));
+	AWLHud::FRideState Erg = Ride;
+	Erg.bErg = true;
+	TestFalse(TEXT("Click gears off under ERG"), AWLHud::ClickGearEnabled(Erg));
+	AWLHud::FRideState NoBike = Ride;
+	NoBike.bBike = false;
+	TestFalse(TEXT("Click gears need a bike"), AWLHud::ClickGearEnabled(NoBike));
+	AWLHud::FRideState TypingClick = Ride;
+	TypingClick.bTyping = true;
+	TestFalse(TEXT("Click gears off while typing"), AWLHud::ClickGearEnabled(TypingClick));
+
+	// 131.1: Click buttons as menu keys: arrows navigate, A confirms like Enter, B goes back like Escape
+	TestEqual(TEXT("Click up"), (int32)AWLHud::ClickMenuKeyMask(EKeys::Up), (int32)AWLHud::ClickMenuUp);
+	TestEqual(TEXT("Click down"), (int32)AWLHud::ClickMenuKeyMask(EKeys::Down), (int32)AWLHud::ClickMenuDown);
+	TestEqual(TEXT("Click left"), (int32)AWLHud::ClickMenuKeyMask(EKeys::Left), (int32)AWLHud::ClickMenuLeft);
+	TestEqual(TEXT("Click right"), (int32)AWLHud::ClickMenuKeyMask(EKeys::Right), (int32)AWLHud::ClickMenuRight);
+	TestEqual(TEXT("Click A is Enter"), (int32)AWLHud::ClickMenuKeyMask(EKeys::Enter), (int32)AWLHud::ClickMenuA);
+	TestEqual(TEXT("Click B is Escape"), (int32)AWLHud::ClickMenuKeyMask(EKeys::Escape), (int32)AWLHud::ClickMenuB);
+	TestEqual(TEXT("other keys have no Click button"), (int32)AWLHud::ClickMenuKeyMask(EKeys::M), 0);
+
 	// H types a letter in the workout search, and nothing in the chat line
 	AWLHud::FRideState Search = Ride;
 	Search.bWorkoutSearch = true;
@@ -154,8 +175,9 @@ bool FWLHudGesturesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("X: shake"), Extras.FindRef(AWLHud::ERideAction::Shake) == EKeys::X);
 	AWLHud::FRideState Busy = Ride;
 	Busy.bActivity = true;
-	TestFalse(TEXT("no drink while the arms are busy"), AWLHud::RideActionEnabled(AWLHud::ERideAction::Drink, Busy));
-	TestFalse(TEXT("no shake while the arms are busy"), AWLHud::RideActionEnabled(AWLHud::ERideAction::Shake, Busy));
+	// 129.5: behind a running wipe, drink or shake the wish waits
+	TestTrue(TEXT("a drink may be wished for while the arms are busy"), AWLHud::RideActionEnabled(AWLHud::ERideAction::Drink, Busy));
+	TestTrue(TEXT("a shake may be wished for while the arms are busy"), AWLHud::RideActionEnabled(AWLHud::ERideAction::Shake, Busy));
 	// And the other way round: a running gesture locks the drink and the shake, as StartActivity does
 	TestFalse(TEXT("no gesture while the arms are busy"), AWLHud::RideActionEnabled(AWLHud::ERideAction::Gesture, Busy));
 	AWLHud::FRideState Waving = Ride;
@@ -656,6 +678,16 @@ bool FWLHudPagesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("profile page and settings tab list the same rows"), Profile == Items(EMenu::Settings));
 		TestTrue(TEXT("the profile has the maximum heart rate"), Profile.Contains(EItem::MaxHeartRate));
 		TestTrue(TEXT("the profile ends with back"), !Profile.IsEmpty() && Profile.Last() == EItem::Back);
+		// Info row: the running app version, shown but not selectable
+		Hud->Menu = EMenu::Settings;
+		Hud->SettingsTab = 0;
+		const TArray<AWLHud::FMenuRow> SettingsRows = Hud->MenuRows();
+		const AWLHud::FMenuRow* VersionRow = SettingsRows.FindByPredicate([](const AWLHud::FMenuRow& Row) { return Row.Item == EItem::Version; });
+		if (TestNotNull(TEXT("settings show the version"), VersionRow))
+		{
+			TestFalse(TEXT("the version row is not selectable"), VersionRow->bEnabled);
+			TestFalse(TEXT("the version row has a value"), VersionRow->Value.IsEmpty());
+		}
 		// 100.5: the garage frames the face on the rider's own rows only (Figure .. GlassesOn lead the tab)
 		Hud->Menu = EMenu::Settings;
 		Hud->SettingsTab = 1;

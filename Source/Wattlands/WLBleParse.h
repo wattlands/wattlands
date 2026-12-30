@@ -68,4 +68,39 @@ namespace WLBleParse
 	// Protobuf fields 1 = plus, 2 = minus, value 0 = pressed, 1 = released.
 	TArray<uint8> ClickHandshake();
 	bool ClickButton(const uint8* Data, int32 Size, bool& bOutPlus, bool& bOutMinus);
+
+	// 131.1: Zwift Click v2 (a pair of pods, vendor service 0xFC82, plain session as in
+	// Docs/research-zwift-click.md). The buttons arrive as 0x23 + protobuf field 1, a 32-bit mask
+	// where 0 = pressed (idle frame 23 08 ff ff ff ff 0f).
+	enum EClickBit : uint32
+	{
+		ClickLeft = 1u << 0, ClickUp = 1u << 1, ClickRight = 1u << 2, ClickDown = 1u << 3,
+		ClickA = 1u << 4, ClickB = 1u << 5, ClickY = 1u << 6, ClickZ = 1u << 7,
+		ClickMinus = 1u << 8, ClickPlus = 1u << 12,
+		ClickKnown = ClickLeft | ClickUp | ClickRight | ClickDown | ClickA | ClickB | ClickY | ClickZ
+			| ClickMinus | ClickPlus,
+	};
+	// Plain session: open with "RideOn" 02 03, then 00 08 00 and 00 08 10 (100 ms apart); FF 04 00 acks
+	// (300 ms after the opening or on the pod's "RideOn" echo). 0x18 resets a pod that stopped.
+	TArray<uint8> ClickV2Open();
+	TArray<uint8> ClickV2Step1();
+	TArray<uint8> ClickV2Step2();
+	TArray<uint8> ClickV2Ack();
+	TArray<uint8> ClickReset();
+	// 0x23 frame: OutPressed = bits held down this frame (active high, EClickBit); false if not a 0x23 frame
+	bool ClickV2Button(const uint8* Data, int32 Size, uint32& OutPressed);
+	// FF 03 ... on the async characteristic: crypto challenge, answer with ClickV2Ack
+	bool ClickV2Challenge(const uint8* Data, int32 Size);
+	// FF 05 00 EA 05 / FF 05 00 FA 05: the pod stopped its button stream (answer with ClickReset)
+	bool ClickV2Stopped(const uint8* Data, int32 Size);
+	// 131.1: button edges across the two pods. The pair mirrors each press (the left pod relays the
+	// right one), so a bit fires only when no link held it before. Link 0/1 = the two connections.
+	struct FClickButtons
+	{
+		uint32 Held[2] = { 0, 0 };
+		// Pressed = bits down with this frame (active high); returns the bits newly pressed
+		uint32 Update(int32 Link, uint32 Pressed);
+		// A link dropped: its buttons count as released, so a reconnect can fire them again
+		void Reset(int32 Link);
+	};
 }

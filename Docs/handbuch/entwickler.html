@@ -55,21 +55,21 @@
 
 <h2 id="ueberblick"><span class="num">01</span>Überblick</h2>
 
-<p class="lead">Wattlands ist ein Indoor-Radspiel auf Unreal Engine 5.8. Ein einziges C++-Runtime-Modul trägt das ganze Spiel; es gibt keine Blueprints im Spielpfad, auch die Oberfläche ist reines C++-UMG. Inhalte — Modelle, Materialien, Karten — entstehen in Python-Skripten, die den Editor headless ansteuern. Mehrspieler läuft über einen eigenen Python-Relay.</p>
+<p class="lead">Wattlands ist ein Indoor-Radspiel auf Unreal Engine 5.9. Ein einziges C++-Runtime-Modul trägt das ganze Spiel; es gibt keine Blueprints im Spielpfad, auch die Oberfläche ist reines C++-UMG. Inhalte — Modelle, Materialien, Karten — entstehen in Python-Skripten, die den Editor headless ansteuern. Mehrspieler läuft über einen eigenen Python-Relay.</p>
 
 <div class="tablewrap">
 <table>
 <caption>Technische Eckdaten</caption>
 <thead><tr><th>Punkt</th><th>Wert</th><th>Ort</th></tr></thead>
 <tbody>
-<tr><td>Engine</td><td>Unreal Engine 5.8</td><td><code>Wattlands.uproject</code></td></tr>
+<tr><td>Engine</td><td>Unreal Engine 5.9</td><td><code>Wattlands.uproject</code></td></tr>
 <tr><td>Runtime-Modul</td><td><code>Wattlands</code>, LoadingPhase <code>Default</code></td><td><code>Wattlands.uproject</code></td></tr>
 <tr><td>Ziele</td><td><code>Wattlands</code> (Game), <code>WattlandsEditor</code> (Editor)</td><td><code>Source/*.Target.cs</code></td></tr>
 <tr><td>GameMode</td><td><code>AWLGameMode</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
 <tr><td>Start- und Editor-Karte</td><td><code>/Game/Maps/Menu</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
 <tr><td>Rendering</td><td><code>SF_METAL_SM6</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
 <tr><td>Version</td><td>1.1</td><td><code>Config/DefaultGame.ini</code></td></tr>
-<tr><td>Plattformen</td><td>Paketierung nur macOS; Windows offen</td><td><code>Scripts/package_mac.sh</code></td></tr>
+<tr><td>Plattformen</td><td>macOS und Windows</td><td><code>Scripts/package_mac.sh</code>, <code>Scripts/windows.ps1</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -159,7 +159,7 @@
 <tr><td class="num">2</td><td>Werbeplakate, Fahrer-, Rad- und Weltraumtexturen erzeugen</td><td>CPU</td></tr>
 <tr><td class="num">3</td><td>Blender-Modelle: Autos, Fahrer, Rad, Figuren, Dschungel</td><td>Blender</td></tr>
 <tr><td class="num">4</td><td>C++-Build (<code>Build.sh</code>)</td><td>UBT, Xcode</td></tr>
-<tr><td class="num">5</td><td><code>import_assets.py</code>, <code>setup_materials.py</code>, <code>import_music.py</code>, <code>import_space_kit.py</code>, <code>setup_space.py</code></td><td>Editor headless</td></tr>
+<tr><td class="num">5</td><td><code>import_assets.py</code>, <code>setup_materials.py</code>, <code>import_music.py</code>, <code>import_space_kit.py</code>, <code>setup_space.py</code>, …, <code>set_material_usage.py</code></td><td>Editor headless</td></tr>
 <tr><td class="num">6</td><td><code>build_maps.py</code> — Karten gemäß <code>WL_MAPS</code></td><td>Editor headless</td></tr>
 <tr><td class="num">7</td><td>Existenzprüfung aller Karten</td><td>—</td></tr>
 <tr><td class="num">8</td><td>Fehlende Weltfotos (<code>worldshots.sh</code>), dann <code>import_worldshots.py</code></td><td><strong>GPU</strong></td></tr>
@@ -269,7 +269,7 @@ und die Platzierungsprüfung je Karte (schwebende Objekte, Straße gegen Geländ
 <thead><tr><th>Posten</th><th>Stand</th></tr></thead>
 <tbody>
 <tr><td>Bodenmaterial erreicht den Shader nicht</td><td>Die Parameter der Boden-Instanzen und die Schneegrenze wirken nicht, der Boden bleibt sandfarben. Nächster Schritt: Standardwert von <code>ATint</code> im Elternmaterial prüfen.</td></tr>
-<tr><td>Windows-Build</td><td>Fehlt; braucht DirectX 12 und Bluetooth über WinRT sowie einen Windows-Rechner.</td></tr>
+<tr><td>Windows-Build</td><td>Paket 1.5 gebaut (29.12.2026); Spieltest, Bluetooth mit echtem Gerät und die Sella Ronda sind offen.</td></tr>
 <tr><td>Weltkarten im Menü</td><td>Neun Karten im Raster, alle weiteren als Listenzeile.</td></tr>
 <tr><td><code>build_all.sh</code> bricht ab</td><td><code>KeyError: 'ponytail'</code> in <code>make_people_models.py</code> vor dem Kartenbau; die Welt lässt sich in dieser Zeit nur direkt über <code>build_maps.py</code> bauen.</td></tr>
 <tr><td>Textstände</td><td>Demovideo und zwei Konzeptdokumente zählen noch neun beziehungsweise zehn Welten; es sind elf.</td></tr>
@@ -332,21 +332,21 @@ und die Platzierungsprüfung je Karte (schwebende Objekte, Straße gegen Geländ
 
 <h2 id="en-overview"><span class="num">01</span>Overview</h2>
 
-<p class="lead">Wattlands is an indoor cycling game on Unreal Engine 5.8. A single C++ runtime module carries the whole game; there are no Blueprints in the game path, and the interface itself is pure C++ UMG. Content — models, materials, maps — is produced by Python scripts driving the editor headless. Multiplayer runs over a Python relay of our own.</p>
+<p class="lead">Wattlands is an indoor cycling game on Unreal Engine 5.9. A single C++ runtime module carries the whole game; there are no Blueprints in the game path, and the interface itself is pure C++ UMG. Content — models, materials, maps — is produced by Python scripts driving the editor headless. Multiplayer runs over a Python relay of our own.</p>
 
 <div class="tablewrap">
 <table>
 <caption>Technical facts</caption>
 <thead><tr><th>Item</th><th>Value</th><th>Where</th></tr></thead>
 <tbody>
-<tr><td>Engine</td><td>Unreal Engine 5.8</td><td><code>Wattlands.uproject</code></td></tr>
+<tr><td>Engine</td><td>Unreal Engine 5.9</td><td><code>Wattlands.uproject</code></td></tr>
 <tr><td>Runtime module</td><td><code>Wattlands</code>, loading phase <code>Default</code></td><td><code>Wattlands.uproject</code></td></tr>
 <tr><td>Targets</td><td><code>Wattlands</code> (game), <code>WattlandsEditor</code> (editor)</td><td><code>Source/*.Target.cs</code></td></tr>
 <tr><td>Game mode</td><td><code>AWLGameMode</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
 <tr><td>Start and editor map</td><td><code>/Game/Maps/Menu</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
 <tr><td>Rendering</td><td><code>SF_METAL_SM6</code></td><td><code>Config/DefaultEngine.ini</code></td></tr>
 <tr><td>Version</td><td>1.1</td><td><code>Config/DefaultGame.ini</code></td></tr>
-<tr><td>Platforms</td><td>macOS packaging only; Windows open</td><td><code>Scripts/package_mac.sh</code></td></tr>
+<tr><td>Platforms</td><td>macOS and Windows</td><td><code>Scripts/package_mac.sh</code>, <code>Scripts/windows.ps1</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -436,7 +436,7 @@ und die Platzierungsprüfung je Karte (schwebende Objekte, Straße gegen Geländ
 <tr><td class="num">2</td><td>Generate ad boards, rider, bike and space textures</td><td>CPU</td></tr>
 <tr><td class="num">3</td><td>Blender models: cars, rider, bike, figures, jungle</td><td>Blender</td></tr>
 <tr><td class="num">4</td><td>C++ build (<code>Build.sh</code>)</td><td>UBT, Xcode</td></tr>
-<tr><td class="num">5</td><td><code>import_assets.py</code>, <code>setup_materials.py</code>, <code>import_music.py</code>, <code>import_space_kit.py</code>, <code>setup_space.py</code></td><td>headless editor</td></tr>
+<tr><td class="num">5</td><td><code>import_assets.py</code>, <code>setup_materials.py</code>, <code>import_music.py</code>, <code>import_space_kit.py</code>, <code>setup_space.py</code>, …, <code>set_material_usage.py</code></td><td>headless editor</td></tr>
 <tr><td class="num">6</td><td><code>build_maps.py</code> — maps per <code>WL_MAPS</code></td><td>headless editor</td></tr>
 <tr><td class="num">7</td><td>Existence check for every map</td><td>—</td></tr>
 <tr><td class="num">8</td><td>Missing world photos (<code>worldshots.sh</code>), then <code>import_worldshots.py</code></td><td><strong>GPU</strong></td></tr>
@@ -546,7 +546,7 @@ errors and the placement check per map (floating objects, the road against the t
 <thead><tr><th>Item</th><th>State</th></tr></thead>
 <tbody>
 <tr><td>Ground material never reaches the shader</td><td>The parameters of the ground instances and the snow line have no effect; the ground stays sand-coloured. Next step: check the default of <code>ATint</code> in the parent material.</td></tr>
-<tr><td>Windows build</td><td>Missing; needs DirectX 12, Bluetooth over WinRT and a Windows machine.</td></tr>
+<tr><td>Windows build</td><td>Package 1.5 built (29.12.2026); play test, Bluetooth with a real device and the Sella Ronda are open.</td></tr>
 <tr><td>World cards in the menu</td><td>Nine cards in the grid, every further world as a list row.</td></tr>
 <tr><td><code>build_all.sh</code> aborts</td><td><code>KeyError: 'ponytail'</code> in <code>make_people_models.py</code> before the map build; until then a world can only be built through <code>build_maps.py</code> directly.</td></tr>
 <tr><td>Text counts</td><td>The demo video and two concept documents still count nine and ten worlds; there are eleven.</td></tr>

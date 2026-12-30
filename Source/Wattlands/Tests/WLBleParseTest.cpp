@@ -198,6 +198,108 @@ bool FWLBleControlPointTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no button frame"), WLBleParse::ClickButton(ForeignClick, UE_ARRAY_COUNT(ForeignClick), bPlus, bMinus));
 	TestFalse(TEXT("truncated frame"), WLBleParse::ClickButton(PlusDown, 2, bPlus, bMinus));
 	TestFalse(TEXT("empty frame"), WLBleParse::ClickButton(nullptr, 0, bPlus, bMinus));
+
+	// 131.1: Click v2 plain session and 0x23 frames (field 1 = 32-bit mask, bit 0 = pressed)
+	TestEqual(TEXT("Click v2 open"), WLBleParse::ClickV2Open(),
+		TArray<uint8>{ 'R', 'i', 'd', 'e', 'O', 'n', 0x02, 0x03 });
+	TestEqual(TEXT("Click v2 step 1"), WLBleParse::ClickV2Step1(), TArray<uint8>{ 0x00, 0x08, 0x00 });
+	TestEqual(TEXT("Click v2 step 2"), WLBleParse::ClickV2Step2(), TArray<uint8>{ 0x00, 0x08, 0x10 });
+	TestEqual(TEXT("Click v2 ack"), WLBleParse::ClickV2Ack(), TArray<uint8>{ 0xFF, 0x04, 0x00 });
+	TestEqual(TEXT("Click reset"), WLBleParse::ClickReset(), TArray<uint8>{ 0x18 });
+	uint32 ClickPressed = 0;
+	const uint8 IdleV2[] = { 0x23, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 idle frame recognized"), WLBleParse::ClickV2Button(IdleV2, UE_ARRAY_COUNT(IdleV2), ClickPressed));
+	TestEqual(TEXT("v2 idle presses nothing"), (int64)ClickPressed, (int64)0);
+	// captured frames of the research note: one bit cleared per press
+	const uint8 LeftV2[] = { 0x23, 0x08, 0xFE, 0xFF, 0xFF, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 left frame"), WLBleParse::ClickV2Button(LeftV2, UE_ARRAY_COUNT(LeftV2), ClickPressed));
+	TestEqual(TEXT("left pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickLeft);
+	const uint8 UpV2[] = { 0x23, 0x08, 0xFD, 0xFF, 0xFF, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 up frame"), WLBleParse::ClickV2Button(UpV2, UE_ARRAY_COUNT(UpV2), ClickPressed));
+	TestEqual(TEXT("up pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickUp);
+	const uint8 RightV2[] = { 0x23, 0x08, 0xFB, 0xFF, 0xFF, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 right frame"), WLBleParse::ClickV2Button(RightV2, UE_ARRAY_COUNT(RightV2), ClickPressed));
+	TestEqual(TEXT("right pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickRight);
+	const uint8 DownV2[] = { 0x23, 0x08, 0xF7, 0xFF, 0xFF, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 down frame"), WLBleParse::ClickV2Button(DownV2, UE_ARRAY_COUNT(DownV2), ClickPressed));
+	TestEqual(TEXT("down pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickDown);
+	const uint8 AV2[] = { 0x23, 0x08, 0xEF, 0xFF, 0xFF, 0xFF, 0x0F };
+	const uint8 BV2[] = { 0x23, 0x08, 0xDF, 0xFF, 0xFF, 0xFF, 0x0F };
+	const uint8 YV2[] = { 0x23, 0x08, 0xBF, 0xFF, 0xFF, 0xFF, 0x0F };
+	const uint8 ZV2[] = { 0x23, 0x08, 0xFF, 0xFE, 0xFF, 0xFF, 0x0F };
+	const uint8 MinusV2[] = { 0x23, 0x08, 0xFF, 0xFD, 0xFF, 0xFF, 0x0F };
+	const uint8 PlusV2[] = { 0x23, 0x08, 0xFF, 0xDF, 0xFF, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 A"), WLBleParse::ClickV2Button(AV2, UE_ARRAY_COUNT(AV2), ClickPressed));
+	TestEqual(TEXT("A pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickA);
+	TestTrue(TEXT("v2 B"), WLBleParse::ClickV2Button(BV2, UE_ARRAY_COUNT(BV2), ClickPressed));
+	TestEqual(TEXT("B pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickB);
+	TestTrue(TEXT("v2 Y"), WLBleParse::ClickV2Button(YV2, UE_ARRAY_COUNT(YV2), ClickPressed));
+	TestEqual(TEXT("Y pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickY);
+	TestTrue(TEXT("v2 Z"), WLBleParse::ClickV2Button(ZV2, UE_ARRAY_COUNT(ZV2), ClickPressed));
+	TestEqual(TEXT("Z pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickZ);
+	TestTrue(TEXT("v2 minus"), WLBleParse::ClickV2Button(MinusV2, UE_ARRAY_COUNT(MinusV2), ClickPressed));
+	TestEqual(TEXT("minus pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickMinus);
+	TestTrue(TEXT("v2 plus"), WLBleParse::ClickV2Button(PlusV2, UE_ARRAY_COUNT(PlusV2), ClickPressed));
+	TestEqual(TEXT("plus pressed"), (int64)ClickPressed, (int64)WLBleParse::ClickPlus);
+	// trailing padding after the field, foreign opcodes, truncated varint, unknown bits
+	const uint8 V2Padded[] = { 0x23, 0x08, 0xFF, 0xDF, 0xFF, 0xFF, 0x0F, 0x00 };
+	TestTrue(TEXT("v2 frame with padding recognized"), WLBleParse::ClickV2Button(V2Padded, UE_ARRAY_COUNT(V2Padded), ClickPressed));
+	TestEqual(TEXT("plus pressed despite padding"), (int64)ClickPressed, (int64)WLBleParse::ClickPlus);
+	TestFalse(TEXT("v1 frame is no v2 frame"), WLBleParse::ClickV2Button(PlusDown, UE_ARRAY_COUNT(PlusDown), ClickPressed));
+	const uint8 V2Truncated[] = { 0x23, 0x08, 0xFF };
+	TestFalse(TEXT("v2 truncated varint"), WLBleParse::ClickV2Button(V2Truncated, UE_ARRAY_COUNT(V2Truncated), ClickPressed));
+	// an unknown bit (16) cleared next to a known one (12): only the known button survives
+	const uint8 V2UnknownBits[] = { 0x23, 0x08, 0xFF, 0xDF, 0xFB, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 frame with unknown bits"), WLBleParse::ClickV2Button(V2UnknownBits, UE_ARRAY_COUNT(V2UnknownBits), ClickPressed));
+	TestEqual(TEXT("only known bits survive"), (int64)ClickPressed, (int64)WLBleParse::ClickPlus);
+	const uint8 V2OnlyUnknown[] = { 0x23, 0x08, 0xFF, 0xFF, 0xFB, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 frame with only an unknown bit"), WLBleParse::ClickV2Button(V2OnlyUnknown, UE_ARRAY_COUNT(V2OnlyUnknown), ClickPressed));
+	TestEqual(TEXT("unknown bit presses nothing"), (int64)ClickPressed, (int64)0);
+	// the Ride's field 2 (length-delimited analog paddle) before field 1 is skipped, field 1 still wins
+	const uint8 V2PaddleFirst[] = { 0x23, 0x12, 0x02, 0x08, 0x00, 0x08, 0xFF, 0xDF, 0xFF, 0xFF, 0x0F };
+	TestTrue(TEXT("v2 frame with field 2 first"), WLBleParse::ClickV2Button(V2PaddleFirst, UE_ARRAY_COUNT(V2PaddleFirst), ClickPressed));
+	TestEqual(TEXT("plus after skipped field 2"), (int64)ClickPressed, (int64)WLBleParse::ClickPlus);
+	// a length that runs past the frame is rejected instead of wrapping the index
+	const uint8 V2LongField[] = { 0x23, 0x12, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F };
+	TestFalse(TEXT("v2 field 2 length past the end"), WLBleParse::ClickV2Button(V2LongField, UE_ARRAY_COUNT(V2LongField), ClickPressed));
+	TestFalse(TEXT("v2 empty frame"), WLBleParse::ClickV2Button(nullptr, 0, ClickPressed));
+
+	// challenge and stop notices
+	const uint8 Challenge[] = { 0xFF, 0x03, 0x01 };
+	TestTrue(TEXT("v2 challenge"), WLBleParse::ClickV2Challenge(Challenge, UE_ARRAY_COUNT(Challenge)));
+	TestFalse(TEXT("status is no challenge"), WLBleParse::ClickV2Challenge(IdleV2, UE_ARRAY_COUNT(IdleV2)));
+	// FF 05 00 EA 05 <len> <protobuf>: field 1 = serial (length-delimited), field 2 = lock state
+	const uint8 StatusStart[] = { 0xFF, 0x05, 0x00, 0xEA, 0x05, 0x06, 0x0A, 0x02, 0x11, 0x22, 0x10, 0x00 };
+	const uint8 StoppedEA[] = { 0xFF, 0x05, 0x00, 0xEA, 0x05, 0x06, 0x0A, 0x02, 0x11, 0x22, 0x10, 0x01 };
+	// captured on a real right pod: FF 05 00 FA 05 is a periodic heartbeat whose field 2 (0x13) is no lock state
+	const uint8 HeartbeatFA[] = { 0xFF, 0x05, 0x00, 0xFA, 0x05, 0x12, 0x0A, 0x0C, 0x33, 0x34, 0x43, 0x34, 0x35, 0x39,
+		0x35, 0x32, 0x39, 0x38, 0x32, 0x44, 0x10, 0x13, 0x18, 0x45 };
+	const uint8 StatusOther[] = { 0xFF, 0x05, 0x00, 0x01, 0x00 };
+	const uint8 StatusNoState[] = { 0xFF, 0x05, 0x00, 0xEA, 0x05, 0x04, 0x0A, 0x02, 0x11, 0x22 };
+	TestFalse(TEXT("start status (state 0) is no stop"), WLBleParse::ClickV2Stopped(StatusStart, UE_ARRAY_COUNT(StatusStart)));
+	TestTrue(TEXT("stopped EA"), WLBleParse::ClickV2Stopped(StoppedEA, UE_ARRAY_COUNT(StoppedEA)));
+	TestFalse(TEXT("FA heartbeat is no stop"), WLBleParse::ClickV2Stopped(HeartbeatFA, UE_ARRAY_COUNT(HeartbeatFA)));
+	TestFalse(TEXT("other status is no stop"), WLBleParse::ClickV2Stopped(StatusOther, UE_ARRAY_COUNT(StatusOther)));
+	TestFalse(TEXT("status without state is no stop"), WLBleParse::ClickV2Stopped(StatusNoState, UE_ARRAY_COUNT(StatusNoState)));
+	TestFalse(TEXT("truncated status"), WLBleParse::ClickV2Stopped(StoppedEA, 8));
+
+	// 131.1: both pods mirror a press, so one physical press fires once
+	WLBleParse::FClickButtons Edges;
+	TestEqual(TEXT("first press fires"), (int64)Edges.Update(0, WLBleParse::ClickPlus), (int64)WLBleParse::ClickPlus);
+	TestEqual(TEXT("mirrored frame is no second press"), (int64)Edges.Update(1, WLBleParse::ClickPlus), (int64)0);
+	TestEqual(TEXT("held frame repeats nothing"), (int64)Edges.Update(0, WLBleParse::ClickPlus), (int64)0);
+	TestEqual(TEXT("release on link 0"), (int64)Edges.Update(0, 0), (int64)0);
+	TestEqual(TEXT("release on link 1"), (int64)Edges.Update(1, 0), (int64)0);
+	TestEqual(TEXT("second press fires again"), (int64)Edges.Update(1, WLBleParse::ClickPlus), (int64)WLBleParse::ClickPlus);
+	TestEqual(TEXT("two buttons at once"), (int64)Edges.Update(0, WLBleParse::ClickLeft | WLBleParse::ClickUp),
+		(int64)(WLBleParse::ClickLeft | WLBleParse::ClickUp));
+	TestEqual(TEXT("unknown bits ignored"), (int64)Edges.Update(0, 0xFFFF0000), (int64)0);
+	TestEqual(TEXT("bad link index"), (int64)Edges.Update(2, WLBleParse::ClickPlus), (int64)0);
+	// a dropped pod lifts its held bits, so the other pod fires again after the reconnect
+	WLBleParse::FClickButtons Drop;
+	TestEqual(TEXT("link 0 holds left"), (int64)Drop.Update(0, WLBleParse::ClickLeft), (int64)WLBleParse::ClickLeft);
+	Drop.Reset(0);
+	TestEqual(TEXT("after reset link 1 fires"), (int64)Drop.Update(1, WLBleParse::ClickLeft), (int64)WLBleParse::ClickLeft);
 	return true;
 }
 

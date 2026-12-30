@@ -67,9 +67,8 @@ static std::atomic<double> GLastPulse(-1.0e9);
 static std::atomic<bool> GControl(false); // control point (0x2AD9) found on the power source
 // Spindown/calibration (2.6): 0 = not started, 1 = running, 2 = done, 3 = error, 4 = stop pedaling
 static std::atomic<int32> GSpinDown(0);
+// 2.8/131.1: buttons of the Click remote; edges go into WLBle::PushButton, the game thread picks them up
 static std::atomic<bool> GWatchButtons(false);
-static std::atomic<int32> GButtonLeft(0);
-static std::atomic<int32> GButtonRight(0);
 
 namespace
 {
@@ -107,6 +106,28 @@ namespace
 	{
 		return UuidFull(Uuid) == TEXT("00000001-19ca-4651-86e5-fa29dcdd09d1");
 	}
+
+	// 131.1: Click v2 pods advertise the vendor service 0xFC82 (the 19ca service only lives inside it)
+	bool IsClickV2Uuid(const GUID& Uuid)
+	{
+		return UuidShort(Uuid) == TEXT("FC82");
+	}
+
+	// 131.1: Click manufacturer data byte after the company id 0x094A (0x09 is a Click v1)
+	constexpr uint8 ClickSideV1 = 0x09;
+	constexpr uint8 ClickSideRight = 0x0A;
+	constexpr uint8 ClickSideLeft = 0x0B;
+
+	const TCHAR* ClickSideLabel(uint8 Side)
+	{
+		return Side == ClickSideLeft ? TEXT(" left") : Side == ClickSideRight ? TEXT(" right") : TEXT("");
+	}
+
+	// 131.1: full UUID keys of the Click characteristics (the buttons links key them by full UUID)
+	const TCHAR* const ClickNotifyKey = TEXT("00000002-19ca-4651-86e5-fa29dcdd09d1");
+	const TCHAR* const ClickControlKey = TEXT("00000003-19ca-4651-86e5-fa29dcdd09d1");
+	const TCHAR* const ClickSyncTxKey = TEXT("00000004-19ca-4651-86e5-fa29dcdd09d1");
+	const TCHAR* const ClickOadKey = TEXT("00000100-19ca-4651-86e5-fa29dcdd09d1");
 
 	bool IsOff(const FString& Wanted)
 	{
@@ -155,6 +176,17 @@ namespace
 
 namespace
 {
+	// 116.5: true for a failed call, with its code in the log: this file only ever runs on other people's machines
+	bool LogFailed(HRESULT Code, const TCHAR* What)
+	{
+		if (SUCCEEDED(Code))
+		{
+			return false;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("WL BLE %s failed 0x%08X"), What, static_cast<uint32>(Code));
+		return true;
+	}
+
 	// 12.8: set from the game thread when WLBle::Stop() hands the trainer back (for example to the UDP
 	// bridge). A connection setup that is blocking the worker leaves its wait within 10 ms instead of
 	// keeping the device occupied for the rest of its timeouts.
@@ -200,7 +232,16 @@ namespace
 			return false;
 		}
 		Foundation::AsyncStatus Status = Foundation::AsyncStatus::Started;
-		return SUCCEEDED(Info->get_Status(&Status)) && Status == Foundation::AsyncStatus::Completed;
+		if (SUCCEEDED(Info->get_Status(&Status)) && Status == Foundation::AsyncStatus::Completed)
+		{
+			return true;
+		}
+		HRESULT Code = S_OK;
+		if (SUCCEEDED(Info->get_ErrorCode(&Code)))
+		{
+			LogFailed(Code, TEXT("operation"));
+		}
+		return false;
 	}
 
 	// Result of an operation that yields an interface; the runtime class in the template argument is
@@ -236,7 +277,7 @@ namespace
 		{
 			return false;
 		}
-		ComPtr<IBufferByteAccess> Access;
+		ComPtr<Windows::Storage::Streams::IBufferByteAccess> Access;
 		uint8* Raw = nullptr;
 		if (FAILED(Out.As(&Access)) || FAILED(Access->Buffer(&Raw)) || Raw == nullptr)
 		{
@@ -258,7 +299,7 @@ namespace
 			Out.Reset();
 			return true;
 		}
-		ComPtr<IBufferByteAccess> Access;
+		ComPtr<Windows::Storage::Streams::IBufferByteAccess> Access;
 		uint8* Raw = nullptr;
 		if (FAILED(Buffer.As(&Access)) || FAILED(Access->Buffer(&Raw)) || Raw == nullptr)
 		{
@@ -274,11 +315,23 @@ namespace
 // Worker
 // ---------------------------------------------------------------------------------------------
 
-enum class ELink : uint8 { Power, Sensor, Buttons };
-static constexpr int32 NumLinks = 3;
+// 131.1: Buttons and Buttons2 are the two Click connections (v1: Buttons; v2 pair: left Buttons, right Buttons2)
+enum class ELink : uint8 { Power, Sensor, Buttons, Buttons2 };
+static constexpr int32 NumLinks = 4;
 
 namespace
 {
+	bool IsButtonLink(ELink Link)
+	{
+		return Link == ELink::Buttons || Link == ELink::Buttons2;
+	}
+
+	// 131.1: edge state slot of a Click link (0 or 1)
+	int32 ClickSlot(ELink Link)
+	{
+		return Link == ELink::Buttons ? 0 : 1;
+	}
+
 	struct FLink
 	{
 		uint64 Address = 0; // 0 = no device for this role
@@ -287,6 +340,16 @@ namespace
 		ComPtr<Bluetooth::IBluetoothLEDevice> Device;
 		TMap<FString, ComPtr<Gatt::IGattCharacteristic>> Characteristics; // short UUID (buttons: full)
 		WLBleParse::FLinkCranks Cranks; // 98.4: crank counter state of that link's cadence packets
+		// 131.1: Click remote state (v1 single pod or one pod of the v2 pair)
+		bool bClickV2 = false;
+		uint8 ClickSide = 0;
+		bool bClickUnlocked = false;  // handshake written
+		bool bClickNotify = false;    // async channel subscribed
+		bool bClickAcked = false;     // FF 04 00 sent
+		bool bClickResetSent = false; // reset sent for a stop notice or an idle pod
+		int32 ClickAttempts = 0;      // give up after a few failed attempts instead of scanning every second
+		int32 ClickRetries = 0;       // failed handshake writes
+		double ClickActivity = 0.0;   // FPlatformTime of the last frame from this pod
 	};
 
 	struct FTimer
@@ -306,10 +369,12 @@ public:
 	void PostEvent(TFunction<void()> Event);
 	void Stop();
 
+	FRunnableThread* Thread = nullptr; // set by WLBle::Start()
+
 	// Called on the worker thread only
 	void Scan(bool bScanning);
 	void Assign(WLBle::EChannel Channel, const FString& Id);
-	void SetPairing(bool bPairing);
+	void SetPairing(bool bWanted);
 	void ResetFtms();
 	void WatchPower(bool bWatch);
 	void WatchButtons(bool bWatch);
@@ -317,7 +382,7 @@ public:
 
 private:
 	// Event loop
-	void Init();
+	void InitWatcher();
 	void DrainEvents();
 	void RunTimers();
 	void After(double Seconds, TFunction<void()> Fn);
@@ -352,7 +417,14 @@ private:
 	void OnSubscribed(ELink Link, const FString& Key, const ComPtr<Gatt::IGattCharacteristic>& Characteristic);
 	bool Write(const ComPtr<Gatt::IGattCharacteristic>& Characteristic, const TArray<uint8>& Data);
 	bool WriteCharacteristic(ELink Link, const FString& Key, const TArray<uint8>& Data);
-	void ClickHandshake();
+	// 131.1: Click remote (v1 single pod, v2 pair of pods)
+	void ClickHandshake(ELink Link);
+	void ClickWrite(ELink Link, const TArray<uint8>& Data);
+	void ClickAck(ELink Link);
+	void ClickStopped(ELink Link);
+	void ClickKeepalive(ELink Link);
+	void DropClick(ELink Link, bool bFailed);
+	int32 FreeClickSlot(uint8 Side) const;
 	void OnLinkFailed(ELink Link);
 	void OnLinkLost(ELink Link);
 	void DetachLink(ELink Link);
@@ -368,7 +440,6 @@ private:
 	bool FindCharacteristic(uint64 Sender, ELink& OutLink, FString& OutKey) const;
 	void OnPowerConnected();
 
-	FRunnableThread* Thread = nullptr;
 	std::atomic<bool> bStop{false};
 
 	FCriticalSection EventLock;
@@ -395,11 +466,8 @@ private:
 	FString WantedPulse;
 	FString WantedCadence;
 	bool bPairing = false;
-	bool bButtonPlus = false;
-	bool bButtonMinus = false;
-	bool bClickUnlocked = false;
-	int32 ButtonAttempts = 0;
-	int32 ClickRetries = 0;
+	bool bClickV2Seen = false; // a v2 pod advertised: both pods of the pair are wanted
+	WLBleParse::FClickButtons ClickButtons; // 131.1: edge state shared by the two pods (mirrored presses)
 	TMap<uint64, FString> SeenNames;
 };
 
@@ -454,12 +522,12 @@ void FWLBleWorker::DrainEvents()
 
 uint32 FWLBleWorker::Run()
 {
-	if (FAILED(RoInitialize(RO_INIT_MULTITHREADED)))
+	if (LogFailed(RoInitialize(RO_INIT_MULTITHREADED), TEXT("RoInitialize")))
 	{
 		SetState(WLBle::EState::Unsupported);
 		return 0;
 	}
-	Init();
+	InitWatcher();
 	while (!bStop)
 	{
 		DrainEvents();
@@ -472,31 +540,39 @@ uint32 FWLBleWorker::Run()
 	return 0;
 }
 
-void FWLBleWorker::Init()
+void FWLBleWorker::InitWatcher()
 {
-	ComPtr<Adv::IBluetoothLEAdvertisementWatcherFactory> Factory;
-	if (FAILED(RoGetActivationFactory(
-			HStringReference(RuntimeClass_Windows_Devices_Bluetooth_Advertisement_BluetoothLEAdvertisementWatcher).Get(),
-			IID_PPV_ARGS(Factory.GetAddressOf()))) || !Factory)
+	// 116.5: the default constructor: no advertisement filter, every device is listed (the picker needs that).
+	// The factory's Create() wants a filter object; with nullptr the first Windows run (29.12.2026) got no watcher
+	ComPtr<IInspectable> Instance;
+	HRESULT Result = RoActivateInstance(
+		HStringReference(RuntimeClass_Windows_Devices_Bluetooth_Advertisement_BluetoothLEAdvertisementWatcher).Get(),
+		Instance.GetAddressOf());
+	if (SUCCEEDED(Result))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("WL BLE state %s"), WLBle::StateName(WLBle::EState::Unsupported));
+		Result = Instance.As(&Watcher);
+	}
+	if (LogFailed(Result, TEXT("advertisement watcher")) || !Watcher)
+	{
 		SetState(WLBle::EState::Unsupported);
 		return;
 	}
-	// nullptr: no advertisement filter, every device is listed (the picker needs that)
-	if (FAILED(Factory->Create(nullptr, Watcher.GetAddressOf())) || !Watcher)
-	{
-		SetState(WLBle::EState::Unsupported);
-		return;
-	}
-	Watcher->put_ScanningMode(Adv::BluetoothLEScanningMode_Active);
+	LogFailed(Watcher->put_ScanningMode(Adv::BluetoothLEScanningMode_Active), TEXT("active scanning"));
 	EventRegistrationToken Token{};
-	Watcher->add_Received(
+	Result = Watcher->add_Received(
 		Callback<Foundation::ITypedEventHandler<Adv::BluetoothLEAdvertisementWatcher*, Adv::BluetoothLEAdvertisementReceivedEventArgs*>>(
 			this, &FWLBleWorker::OnAdvertisementFound).Get(), &Token);
-	Watcher->add_Stopped(
+	if (LogFailed(Result, TEXT("advertisement handler")))
+	{
+		// without it no device would ever show up: not "ready"
+		Watcher.Reset();
+		SetState(WLBle::EState::Unsupported);
+		return;
+	}
+	Result = Watcher->add_Stopped(
 		Callback<Foundation::ITypedEventHandler<Adv::BluetoothLEAdvertisementWatcher*, Adv::BluetoothLEAdvertisementWatcherStoppedEventArgs*>>(
 			this, &FWLBleWorker::OnWatcherStopped).Get(), &Token);
+	LogFailed(Result, TEXT("scan stopped handler"));
 	SetState(WLBle::EState::Ready);
 	if (bScanWanted)
 	{
@@ -519,9 +595,20 @@ void FWLBleWorker::Stop()
 	bScanEnabled = false;
 	bReconnect = false;
 	ConnectAttempts = 0;
-	ButtonAttempts = 0;
 	StopScan();
-	DetachLink(ELink::Buttons);
+	for (const ELink ButtonLink : { ELink::Buttons, ELink::Buttons2 })
+	{
+		FLink& Target = Links[static_cast<int32>(ButtonLink)];
+		Target.bClickUnlocked = false;
+		Target.bClickNotify = false;
+		Target.bClickAcked = false;
+		Target.bClickResetSent = false;
+		Target.ClickAttempts = 0;
+		Target.ClickRetries = 0;
+		ClickButtons.Reset(ClickSlot(ButtonLink));
+		DetachLink(ButtonLink);
+	}
+	bClickV2Seen = false;
 	DetachLink(ELink::Sensor);
 	DetachLink(ELink::Power);
 	{
@@ -541,8 +628,6 @@ void FWLBleWorker::Stop()
 	}
 	bControlRequested = false;
 	bControlAcked = false;
-	GButtonLeft = 0;
-	GButtonRight = 0;
 	GWatts = 0.f;
 	GCadence = 0.f;
 	GSensorCadence = 0.f;
@@ -563,7 +648,7 @@ void FWLBleWorker::StartScan()
 	{
 		return;
 	}
-	if (FAILED(Watcher->Start()))
+	if (const HRESULT Result = Watcher->Start(); FAILED(Result))
 	{
 		// Bluetooth off, no adapter, policy: ask again in two seconds. UpdateScan only reaches here while
 		// something is still wanted, so a radio switched on mid-ride is picked up without a restart.
@@ -571,11 +656,21 @@ void FWLBleWorker::StartScan()
 		// The links go with it: without the disconnect event a stale "connected" would survive the outage
 		if (GState == static_cast<int32>(WLBle::EState::Ready))
 		{
+			UE_LOG(LogTemp, Display, TEXT("WL BLE scan did not start, 0x%08X"), static_cast<uint32>(Result));
 			// state first: a nested StartScan from the teardown then sees "off" and cannot recurse
 			SetState(WLBle::EState::Off);
 			DetachPower(false);
 			DetachSensor();
-			DetachLink(ELink::Buttons);
+			for (const ELink Link : { ELink::Buttons, ELink::Buttons2 })
+			{
+				FLink& Target = Links[static_cast<int32>(Link)];
+				Target.bClickUnlocked = false;
+				Target.bClickNotify = false;
+				Target.bClickAcked = false;
+				Target.bClickResetSent = false;
+				ClickButtons.Reset(ClickSlot(Link));
+				DetachLink(Link);
+			}
 		}
 		RetryRadioSoon();
 		return;
@@ -620,7 +715,7 @@ void FWLBleWorker::ReconnectChosen()
 	{
 		return;
 	}
-	const ELink Order[] = { ELink::Power, ELink::Sensor, ELink::Buttons };
+	const ELink Order[] = { ELink::Power, ELink::Sensor, ELink::Buttons, ELink::Buttons2 };
 	for (ELink Link : Order)
 	{
 		FLink& Target = Links[static_cast<int32>(Link)];
@@ -669,7 +764,15 @@ void FWLBleWorker::UpdateScan()
 		&& (GWatchPower || !WantedPower.IsEmpty());
 	const bool bNeedSensor = !Links[static_cast<int32>(ELink::Sensor)].bConnected
 		&& !(IsOff(WantedPulse) && IsOff(WantedCadence));
-	const bool bNeedButtons = GWatchButtons && !Links[static_cast<int32>(ELink::Buttons)].bConnected && ButtonAttempts < 5;
+	// 131.1: a v2 pair needs both pods, a v1 Click only one
+	const int32 ClickWanted = bClickV2Seen ? 2 : 1;
+	bool bNeedButtons = false;
+	for (int32 Slot = 0; GWatchButtons && Slot < ClickWanted; ++Slot)
+	{
+		const ELink Link = Slot == 0 ? ELink::Buttons : ELink::Buttons2;
+		const FLink& Target = Links[static_cast<int32>(Link)];
+		bNeedButtons = bNeedButtons || (!Target.bConnected && Target.Address == 0 && Target.ClickAttempts < 5);
+	}
 	const bool bNeeded = bPairing || bNeedPower || bNeedSensor || bNeedButtons;
 	bScanWanted = bNeeded;
 	if (!Watcher)
@@ -702,12 +805,12 @@ HRESULT FWLBleWorker::OnAdvertisementFound(Adv::IBluetoothLEAdvertisementWatcher
 
 HRESULT FWLBleWorker::OnWatcherStopped(Adv::IBluetoothLEAdvertisementWatcher*, Adv::IBluetoothLEAdvertisementWatcherStoppedEventArgs* Args)
 {
-	Bluetooth::BluetoothError Error = Bluetooth::BluetoothError_Success;
+	Bluetooth::BluetoothError WatcherError = Bluetooth::BluetoothError_Success;
 	if (Args)
 	{
-		Args->get_Error(&Error);
+		Args->get_Error(&WatcherError);
 	}
-	const int32 Code = static_cast<int32>(Error);
+	const int32 Code = static_cast<int32>(WatcherError);
 	if (Code == Bluetooth::BluetoothError_Success)
 	{
 		// our own Watcher->Stop(); the flag was cleared there already, and this event can arrive after a
@@ -716,6 +819,7 @@ HRESULT FWLBleWorker::OnWatcherStopped(Adv::IBluetoothLEAdvertisementWatcher*, A
 	}
 	PostEvent([this, Code]()
 	{
+		UE_LOG(LogTemp, Display, TEXT("WL BLE scan stopped by Windows, BluetoothError %d"), Code);
 		bWatcherStarted = false;
 		// The radio went away (off, no adapter, policy): report that instead of "ready" with no devices
 		WLBle::EState State = WLBle::EState::Unknown;
@@ -819,6 +923,8 @@ void FWLBleWorker::OnAdvertisement(ComPtr<Adv::IBluetoothLEAdvertisementReceived
 	bool bHeartStrap = false;
 	bool bSpeedCadence = false;
 	bool bClick = false;
+	bool bClickV2 = false;
+	uint8 ClickSide = 0;
 
 	ComPtr<Adv::IBluetoothLEAdvertisement> Advertisement;
 	if (SUCCEEDED(Args->get_Advertisement(&Advertisement)) && Advertisement)
@@ -854,6 +960,7 @@ void FWLBleWorker::OnAdvertisement(ComPtr<Adv::IBluetoothLEAdvertisementReceived
 				if (Short == TEXT("180D")) { bHeartStrap = true; Device.Services |= WLBle::ServiceHeartRate; }
 				if (Short == TEXT("1816")) { bSpeedCadence = true; Device.Services |= WLBle::ServiceSpeedCadence; }
 				if (IsClickUuid(Uuid)) { bClick = true; }
+				if (IsClickV2Uuid(Uuid)) { bClick = true; bClickV2 = true; }
 			}
 		}
 
@@ -871,6 +978,22 @@ void FWLBleWorker::OnAdvertisement(ComPtr<Adv::IBluetoothLEAdvertisementReceived
 				if (SUCCEEDED(First->get_CompanyId(&CompanyId)))
 				{
 					Device.CompanyId = static_cast<int32>(CompanyId);
+				}
+				// 131.1: the first payload byte names the Click side: 0x0A right, 0x0B left, 0x09 v1
+				ComPtr<Streams::IBuffer> Data;
+				TArray<uint8> DataBytes;
+				if (SUCCEEDED(First->get_Data(Data.GetAddressOf())) && BufferToBytes(Data, DataBytes) && DataBytes.Num() > 0)
+				{
+					ClickSide = DataBytes[0];
+				}
+				if (Device.CompanyId == 0x094A && ClickSide == ClickSideV1)
+				{
+					bClick = true;
+				}
+				if (Device.CompanyId == 0x094A && (ClickSide == ClickSideLeft || ClickSide == ClickSideRight))
+				{
+					bClick = true;
+					bClickV2 = true;
 				}
 			}
 		}
@@ -905,16 +1028,29 @@ void FWLBleWorker::OnAdvertisement(ComPtr<Adv::IBluetoothLEAdvertisementReceived
 	{
 		return;
 	}
-	// 2.8: recognize the Click by its service or its name (the advertisement sometimes omits the service)
+	// 2.8/131.1: recognize the Click by its service or its name (the advertisement sometimes omits the service)
 	const bool bClickByName = Device.Name.Contains(TEXT("Zwift Click"), ESearchCase::IgnoreCase);
-	if (GWatchButtons && Links[static_cast<int32>(ELink::Buttons)].Address == 0 && ButtonAttempts < 5
-		&& (bClick || bClickByName) && !bIsPower && !bIsSensor)
+	const bool bOnClickLink = Links[static_cast<int32>(ELink::Buttons)].Address == Address
+		|| Links[static_cast<int32>(ELink::Buttons2)].Address == Address;
+	if (GWatchButtons && (bClick || bClickByName) && !bIsPower && !bIsSensor && !bOnClickLink)
 	{
-		UE_LOG(LogTemp, Display, TEXT("WL BLE Click found, connecting %s"), *Device.Name);
-		Links[static_cast<int32>(ELink::Buttons)].Address = Address;
-		Links[static_cast<int32>(ELink::Buttons)].Name = Device.Name;
-		SetupLink(ELink::Buttons);
-		UpdateScan();
+		if (bClickV2)
+		{
+			bClickV2Seen = true;
+		}
+		const int32 Slot = FreeClickSlot(ClickSide);
+		if (Slot >= 0)
+		{
+			const ELink Link = Slot == 0 ? ELink::Buttons : ELink::Buttons2;
+			FLink& Target = Links[static_cast<int32>(Link)];
+			UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s found, connecting %s"), ClickSideLabel(ClickSide), *Device.Name);
+			Target.Address = Address;
+			Target.Name = Device.Name;
+			Target.bClickV2 = bClickV2;
+			Target.ClickSide = ClickSide;
+			SetupLink(Link);
+			UpdateScan();
+		}
 	}
 	if (bWantedPower)
 	{
@@ -994,13 +1130,14 @@ ComPtr<Bluetooth::IBluetoothLEDevice> FWLBleWorker::OpenDevice(uint64 Address)
 		return nullptr;
 	}
 	ComPtr<Foundation::IAsyncOperation<Bluetooth::BluetoothLEDevice*>> Operation;
-	if (FAILED(Statics->FromBluetoothAddressAsync(Address, Operation.GetAddressOf())) || !Operation)
+	if (LogFailed(Statics->FromBluetoothAddressAsync(Address, Operation.GetAddressOf()), TEXT("open device")) || !Operation)
 	{
 		return nullptr;
 	}
 	ComPtr<Bluetooth::IBluetoothLEDevice> Device;
 	if (!AwaitInterface(Operation, Device, 10.0))
 	{
+		UE_LOG(LogTemp, Warning, TEXT("WL BLE Windows opened no device"));
 		return nullptr;
 	}
 	// the disconnect report for this link
@@ -1019,7 +1156,7 @@ bool FWLBleWorker::GetServices(const ComPtr<Bluetooth::IBluetoothLEDevice>& Devi
 		return false;
 	}
 	ComPtr<Foundation::IAsyncOperation<Gatt::GattDeviceServicesResult*>> Operation;
-	if (FAILED(Device3->GetGattServicesAsync(Operation.GetAddressOf())) || !Operation)
+	if (LogFailed(Device3->GetGattServicesAsync(Operation.GetAddressOf()), TEXT("services")) || !Operation)
 	{
 		return false;
 	}
@@ -1028,7 +1165,13 @@ bool FWLBleWorker::GetServices(const ComPtr<Bluetooth::IBluetoothLEDevice>& Devi
 		return false;
 	}
 	Gatt::GattCommunicationStatus Status = Gatt::GattCommunicationStatus_Unreachable;
-	return SUCCEEDED(Out->get_Status(&Status)) && Status == Gatt::GattCommunicationStatus_Success;
+	if (SUCCEEDED(Out->get_Status(&Status)) && Status == Gatt::GattCommunicationStatus_Success)
+	{
+		return true;
+	}
+	// 1 unreachable, 2 protocol error, 3 access denied
+	UE_LOG(LogTemp, Warning, TEXT("WL BLE services, GattCommunicationStatus %d"), static_cast<int32>(Status));
+	return false;
 }
 
 void FWLBleWorker::SetupLink(ELink Link)
@@ -1115,15 +1258,22 @@ void FWLBleWorker::SetupLink(ELink Link)
 		}
 		UpdateScan();
 	}
-	else if (Link == ELink::Buttons)
+	else if (IsButtonLink(Link))
 	{
 		Target.bConnected = true;
 		Target.Characteristics.Reset();
-		bButtonPlus = false;
-		bButtonMinus = false;
-		bClickUnlocked = false; // re-register after Bluetooth off/on
-		ClickRetries = 0;
-		UE_LOG(LogTemp, Display, TEXT("WL BLE Click connected %s"), *Target.Name);
+		Target.bClickUnlocked = false; // re-register after Bluetooth off/on
+		Target.bClickNotify = false;
+		Target.bClickAcked = false;
+		Target.bClickResetSent = false;
+		Target.ClickRetries = 0;
+		Target.ClickActivity = FPlatformTime::Seconds();
+		if (Target.bClickV2)
+		{
+			bClickV2Seen = true;
+		}
+		ClickButtons.Reset(ClickSlot(Link));
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s connected %s"), ClickSideLabel(Target.ClickSide), *Target.Name);
 		UpdateScan();
 	}
 	else
@@ -1174,7 +1324,7 @@ void FWLBleWorker::DiscoverCharacteristics(ELink Link, const ComPtr<Gatt::IGattD
 		return;
 	}
 	ComPtr<Foundation::IAsyncOperation<Gatt::GattCharacteristicsResult*>> Operation;
-	if (FAILED(Service3->GetCharacteristicsAsync(Operation.GetAddressOf())) || !Operation)
+	if (LogFailed(Service3->GetCharacteristicsAsync(Operation.GetAddressOf()), TEXT("characteristics")) || !Operation)
 	{
 		return;
 	}
@@ -1190,12 +1340,22 @@ void FWLBleWorker::DiscoverCharacteristics(ELink Link, const ComPtr<Gatt::IGattD
 	if (FAILED(Result->get_Status(&Status)) || Status != Gatt::GattCommunicationStatus_Success
 		|| FAILED(Result->get_Characteristics(List.GetAddressOf())) || !List || FAILED(List->get_Size(&Count)))
 	{
+		UE_LOG(LogTemp, Warning, TEXT("WL BLE characteristics %s, GattCommunicationStatus %d"), *Links[Index].Name, static_cast<int32>(Status));
 		return;
 	}
 	if (Links[Index].Address == 0)
 	{
 		return; // the link was dropped meanwhile
 	}
+	// 131.1: two passes - first every characteristic into the map (a v2 pod is known by its sync-tx or OAD
+	// channel, which must be seen before the async channel is subscribed), then subscribe and read
+	struct FNotify
+	{
+		FString Key;
+		ComPtr<Gatt::IGattCharacteristic> Characteristic;
+	};
+	TArray<FNotify> Notifies;
+	TArray<ComPtr<Gatt::IGattCharacteristic>> Batteries;
 	for (uint32 CharacteristicIndex = 0; CharacteristicIndex < Count; ++CharacteristicIndex)
 	{
 		ComPtr<Gatt::IGattCharacteristic> Characteristic;
@@ -1205,7 +1365,7 @@ void FWLBleWorker::DiscoverCharacteristics(ELink Link, const ComPtr<Gatt::IGattD
 			continue;
 		}
 		const FString Short = UuidShort(Uuid);
-		const FString Key = Link == ELink::Buttons ? UuidFull(Uuid) : Short;
+		const FString Key = IsButtonLink(Link) ? UuidFull(Uuid) : Short;
 		Links[Index].Characteristics.Add(Key, Characteristic);
 		// 2.5: a control point on the power source means ERG and incline work
 		if (Link != ELink::Sensor && Short == TEXT("2AD9"))
@@ -1218,13 +1378,27 @@ void FWLBleWorker::DiscoverCharacteristics(ELink Link, const ComPtr<Gatt::IGattD
 		// Measurements and control point only arrive as notifications
 		if ((Bits & (Gatt::GattCharacteristicProperties_Notify | Gatt::GattCharacteristicProperties_Indicate)) != 0)
 		{
-			Subscribe(Link, Key, Characteristic);
+			Notifies.Add({ Key, Characteristic });
 		}
 		// 101.1: the Battery Service (0x180F) is read; devices that also notify arrive through the handler
 		if (Short == TEXT("2A19") && (Bits & Gatt::GattCharacteristicProperties_Read) != 0)
 		{
-			ReadBattery(Link, Characteristic);
+			Batteries.Emplace(Characteristic); // not Add(): it takes &Item, which ComPtr overloads
 		}
+	}
+	// 131.1: the OAD channel only exists on Click v2 pods (sync-tx 0004 is on Click v1 as well)
+	if (IsButtonLink(Link) && Links[Index].Characteristics.Contains(ClickOadKey))
+	{
+		Links[Index].bClickV2 = true;
+		bClickV2Seen = true;
+	}
+	for (const FNotify& Notify : Notifies)
+	{
+		Subscribe(Link, Notify.Key, Notify.Characteristic);
+	}
+	for (const ComPtr<Gatt::IGattCharacteristic>& Battery : Batteries)
+	{
+		ReadBattery(Link, Battery);
 	}
 }
 
@@ -1232,7 +1406,7 @@ void FWLBleWorker::ReadBattery(ELink Link, const ComPtr<Gatt::IGattCharacteristi
 {
 	const int32 Index = static_cast<int32>(Link);
 	ComPtr<Foundation::IAsyncOperation<Gatt::GattReadResult*>> Operation;
-	if (FAILED(Characteristic->ReadValueAsync(Bluetooth::BluetoothCacheMode_Uncached, Operation.GetAddressOf())) || !Operation)
+	if (FAILED(Characteristic->ReadValueWithCacheModeAsync(Bluetooth::BluetoothCacheMode_Uncached, Operation.GetAddressOf())) || !Operation)
 	{
 		return;
 	}
@@ -1253,9 +1427,10 @@ void FWLBleWorker::Subscribe(ELink Link, const FString& Key, const ComPtr<Gatt::
 	EventRegistrationToken Token{};
 	// the handler is AddRef'd by the event source; the temporary may go (as in the engine's own
 	// WinVirtualKeyboardModule)
-	Characteristic->add_ValueChanged(
+	const HRESULT Handler = Characteristic->add_ValueChanged(
 		Callback<Foundation::ITypedEventHandler<Gatt::GattCharacteristic*, Gatt::GattValueChangedEventArgs*>>(
 			this, &FWLBleWorker::OnValueChanged).Get(), &Token);
+	LogFailed(Handler, TEXT("value handler"));
 
 	Gatt::GattCharacteristicProperties Properties = Gatt::GattCharacteristicProperties_None;
 	Characteristic->get_CharacteristicProperties(&Properties);
@@ -1265,14 +1440,14 @@ void FWLBleWorker::Subscribe(ELink Link, const FString& Key, const ComPtr<Gatt::
 		? Gatt::GattClientCharacteristicConfigurationDescriptorValue_Notify
 		: Gatt::GattClientCharacteristicConfigurationDescriptorValue_Indicate;
 	ComPtr<Foundation::IAsyncOperation<Gatt::GattCommunicationStatus>> Operation;
-	if (FAILED(Characteristic->WriteClientCharacteristicConfigurationDescriptorAsync(Descriptor, Operation.GetAddressOf())) || !Operation)
+	if (LogFailed(Characteristic->WriteClientCharacteristicConfigurationDescriptorAsync(Descriptor, Operation.GetAddressOf()), TEXT("subscribe")) || !Operation)
 	{
 		return;
 	}
 	Gatt::GattCommunicationStatus Status = Gatt::GattCommunicationStatus_Unreachable;
 	if (!AwaitEnum(Operation, Status, 10.0) || Status != Gatt::GattCommunicationStatus_Success)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("WL BLE notification %s"), *Key);
+		UE_LOG(LogTemp, Warning, TEXT("WL BLE notification %s, GattCommunicationStatus %d"), *Key, static_cast<int32>(Status));
 		return;
 	}
 	// only now does the characteristic deliver; control and the Click start here, as on the Mac
@@ -1281,9 +1456,14 @@ void FWLBleWorker::Subscribe(ELink Link, const FString& Key, const ComPtr<Gatt::
 
 void FWLBleWorker::OnSubscribed(ELink Link, const FString& Key, const ComPtr<Gatt::IGattCharacteristic>& Characteristic)
 {
-	if (Link == ELink::Buttons)
+	if (IsButtonLink(Link))
 	{
-		ClickHandshake();
+		// 131.1: the handshake waits for the async channel, which carries the button frames
+		if (Key == ClickNotifyKey)
+		{
+			Links[static_cast<int32>(Link)].bClickNotify = true;
+			ClickHandshake(Link);
+		}
 		return;
 	}
 	// control may only be used once the control point is subscribed
@@ -1323,32 +1503,180 @@ bool FWLBleWorker::WriteCharacteristic(ELink Link, const FString& Key, const TAr
 	return Found && Write(*Found, Data);
 }
 
-// Click remote v1: only after the handshake does the control point send buttons (no bonding, plaintext)
-void FWLBleWorker::ClickHandshake()
+// Click remote: v1 opens its buttons after plain "RideOn"; v2 (a pair of pods) needs the plain session
+// opening (RideOn 02 03, then 00 08 00 and 00 08 10, plus FF 04 00) after the async channel is subscribed.
+// No bonding and no encryption on either.
+void FWLBleWorker::ClickHandshake(ELink Link)
 {
-	const int32 Index = static_cast<int32>(ELink::Buttons);
-	const ComPtr<Gatt::IGattCharacteristic>* Control =
-		Links[Index].Characteristics.Find(TEXT("00000003-19ca-4651-86e5-fa29dcdd09d1"));
-	if (bClickUnlocked || Links[Index].Address == 0 || Control == nullptr)
+	const int32 Index = static_cast<int32>(Link);
+	FLink& Target = Links[Index];
+	const ComPtr<Gatt::IGattCharacteristic>* Control = Target.Characteristics.Find(ClickControlKey);
+	if (Target.bClickUnlocked || Target.Address == 0 || Control == nullptr || !Target.bClickNotify)
 	{
 		return;
 	}
-	bClickUnlocked = true;
-	const TArray<uint8> Handshake = WLBleParse::ClickHandshake();
-	if (!Write(*Control, Handshake))
+	Target.bClickUnlocked = true;
+	Target.ClickAttempts = 0;
+	Target.ClickActivity = FPlatformTime::Seconds();
+	// without the handshake the Click sends no buttons. Give up after three failed attempts,
+	// otherwise the retry keeps writing and logging every second.
+	auto Retry = [&]()
 	{
-		// without the handshake the Click sends no buttons. Give up after three failed attempts,
-		// otherwise the retry keeps writing and logging every second.
-		bClickUnlocked = false;
-		if (++ClickRetries >= 3)
+		Target.bClickUnlocked = false;
+		if (++Target.ClickRetries >= 3)
 		{
 			UE_LOG(LogTemp, Display, TEXT("WL BLE Click handshake failed, giving up"));
 			return;
 		}
-		After(1.0, [this]() { ClickHandshake(); });
+		After(1.0, [this, Link]() { ClickHandshake(Link); });
+	};
+	if (!Target.bClickV2)
+	{
+		if (!Write(*Control, WLBleParse::ClickHandshake()))
+		{
+			Retry();
+			return;
+		}
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s registered"), ClickSideLabel(Target.ClickSide));
 		return;
 	}
-	UE_LOG(LogTemp, Display, TEXT("WL BLE Click registered"));
+	const uint64 Address = Target.Address;
+	if (!Write(*Control, WLBleParse::ClickV2Open()))
+	{
+		Retry();
+		return;
+	}
+	// the steps run on the worker timers; the address check drops timers of an old connection
+	After(0.1, [this, Link, Index, Address]()
+	{
+		if (Links[Index].Address == Address) { ClickWrite(Link, WLBleParse::ClickV2Step1()); }
+	});
+	After(0.2, [this, Link, Index, Address]()
+	{
+		if (Links[Index].Address == Address) { ClickWrite(Link, WLBleParse::ClickV2Step2()); }
+	});
+	After(0.3, [this, Link, Index, Address]()
+	{
+		if (Links[Index].Address == Address) { ClickAck(Link); }
+	});
+	After(3.0, [this, Link, Index, Address]()
+	{
+		if (Links[Index].Address == Address) { ClickKeepalive(Link); }
+	});
+	UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s v2 registered"), ClickSideLabel(Target.ClickSide));
+}
+
+void FWLBleWorker::ClickWrite(ELink Link, const TArray<uint8>& Data)
+{
+	const int32 Index = static_cast<int32>(Link);
+	const ComPtr<Gatt::IGattCharacteristic>* Control = Links[Index].Characteristics.Find(ClickControlKey);
+	if (Links[Index].Address != 0 && Control != nullptr && Data.Num() > 0)
+	{
+		Write(*Control, Data);
+	}
+}
+
+void FWLBleWorker::ClickAck(ELink Link)
+{
+	FLink& Target = Links[static_cast<int32>(Link)];
+	if (Target.bClickV2 && !Target.bClickAcked)
+	{
+		Target.bClickAcked = true;
+		ClickWrite(Link, WLBleParse::ClickV2Ack());
+	}
+}
+
+// the pod announced that it stopped its button stream (locked unless Zwift unlocked it): reboot it
+void FWLBleWorker::ClickStopped(ELink Link)
+{
+	FLink& Target = Links[static_cast<int32>(Link)];
+	if (!Target.bClickV2 || Target.bClickResetSent || Target.Address == 0)
+	{
+		return;
+	}
+	Target.bClickResetSent = true;
+	UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s stopped, reset"), ClickSideLabel(Target.ClickSide));
+	ClickWrite(Link, WLBleParse::ClickReset());
+}
+
+// 131.1: without Zwift a pod switches itself off ~60 s after its last own transmission. Before that,
+// reset it on our schedule so it reboots and reconnects while nobody is pressing; while frames
+// arrive, a bare RideOn write every 3 s only proves that the link is still alive.
+void FWLBleWorker::ClickKeepalive(ELink Link)
+{
+	const int32 Index = static_cast<int32>(Link);
+	FLink& Target = Links[Index];
+	if (Target.Address == 0 || !Target.bConnected || !Target.bClickV2 || !Target.bClickUnlocked
+		|| Target.bClickResetSent)
+	{
+		return;
+	}
+	if (FPlatformTime::Seconds() - Target.ClickActivity >= 55.0)
+	{
+		Target.bClickResetSent = true;
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s idle, reset"), ClickSideLabel(Target.ClickSide));
+		ClickWrite(Link, WLBleParse::ClickReset());
+		return;
+	}
+	ClickWrite(Link, WLBleParse::ClickHandshake());
+	const uint64 Address = Target.Address;
+	After(3.0, [this, Link, Index, Address]()
+	{
+		if (Links[Index].Address == Address) { ClickKeepalive(Link); }
+	});
+}
+
+void FWLBleWorker::DropClick(ELink Link, bool bFailed)
+{
+	const int32 Index = static_cast<int32>(Link);
+	FLink& Target = Links[Index];
+	if (Target.Address == 0 && !Target.Device)
+	{
+		return;
+	}
+	DetachLink(Link);
+	Target.bClickUnlocked = false;
+	Target.bClickNotify = false;
+	Target.bClickAcked = false;
+	Target.bClickResetSent = false;
+	ClickButtons.Reset(ClickSlot(Link));
+	if (!bFailed)
+	{
+		UpdateScan(); // a Click that is still wanted is searched for again
+		return;
+	}
+	if (++Target.ClickAttempts >= 5)
+	{
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click unreachable, giving up scan"));
+		UpdateScan();
+		return;
+	}
+	// as with a flaky strap: a short pause instead of connection attempts every second
+	bScanWanted = false;
+	StopScan();
+	After(2.0, [this]() { UpdateScan(); });
+}
+
+int32 FWLBleWorker::FreeClickSlot(uint8 Side) const
+{
+	auto Free = [this](int32 Slot)
+	{
+		const FLink& Target = Links[static_cast<int32>(Slot == 0 ? ELink::Buttons : ELink::Buttons2)];
+		return Target.Address == 0 && Target.ClickAttempts < 5;
+	};
+	if (Side == ClickSideLeft || Side == ClickSideRight)
+	{
+		const int32 Slot = Side == ClickSideLeft ? 0 : 1;
+		return Free(Slot) ? Slot : -1;
+	}
+	for (int32 Slot = 0; Slot < 2; ++Slot)
+	{
+		if (Free(Slot))
+		{
+			return Slot;
+		}
+	}
+	return -1;
 }
 
 void FWLBleWorker::DetachLink(ELink Link)
@@ -1458,22 +1786,9 @@ void FWLBleWorker::OnLinkFailed(ELink Link)
 {
 	const int32 Index = static_cast<int32>(Link);
 	UE_LOG(LogTemp, Display, TEXT("WL BLE connection failed %s"), *Links[Index].Name);
-	if (Link == ELink::Buttons)
+	if (IsButtonLink(Link))
 	{
-		DetachLink(ELink::Buttons);
-		bButtonPlus = false;
-		bButtonMinus = false;
-		bClickUnlocked = false;
-		if (++ButtonAttempts >= 5)
-		{
-			UE_LOG(LogTemp, Display, TEXT("WL BLE Click unreachable, giving up scan"));
-			UpdateScan();
-			return;
-		}
-		// as with a flaky strap: a short pause instead of connection attempts every second
-		bScanWanted = false;
-		StopScan();
-		After(2.0, [this]() { UpdateScan(); });
+		DropClick(Link, true);
 		return;
 	}
 	if (Link == ELink::Sensor)
@@ -1523,14 +1838,10 @@ void FWLBleWorker::OnStatus(uint64 Identity, bool bLinked)
 void FWLBleWorker::OnLinkLost(ELink Link)
 {
 	const int32 Index = static_cast<int32>(Link);
-	if (Link == ELink::Buttons)
+	if (IsButtonLink(Link))
 	{
-		UE_LOG(LogTemp, Display, TEXT("WL BLE Click disconnected %s"), *Links[Index].Name);
-		DetachLink(ELink::Buttons);
-		bButtonPlus = false;
-		bButtonMinus = false;
-		bClickUnlocked = false;
-		UpdateScan(); // a Click that is still wanted is searched for again
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s disconnected %s"), ClickSideLabel(Links[Index].ClickSide), *Links[Index].Name);
+		DropClick(Link, false);
 		return;
 	}
 	if (Link == ELink::Sensor)
@@ -1653,31 +1964,79 @@ void FWLBleWorker::OnNotification(uint64 Sender, const TArray<uint8>& Bytes)
 	FString Key;
 	if (!FindCharacteristic(Sender, Link, Key) || Bytes.Num() == 0)
 	{
-		// values of a device being disconnected right now do not belong to the new connection
+		// values of a device being disconnected right now do not belong to the new connection. Seen all the time
+		// instead, Windows hands out another pointer than the one stored and every measurement is lost here
+		static int32 Lost = 0; // worker thread only
+		if (++Lost <= 3)
+		{
+			UE_LOG(LogTemp, Display, TEXT("WL BLE value of an unknown characteristic (%d bytes)"), Bytes.Num());
+		}
 		return;
 	}
 	const uint8* Data = Bytes.GetData();
 	const int32 Size = Bytes.Num();
 	const double Now = FPlatformTime::Seconds();
 
-	if (Link == ELink::Buttons) // Click remote: buttons only, no measurements
+	if (IsButtonLink(Link)) // Click remote: buttons only, no measurements
 	{
-		bool bPlus = false;
-		bool bMinus = false;
-		if (WLBleParse::ClickButton(Data, Size, bPlus, bMinus))
+		FLink& Target = Links[static_cast<int32>(Link)];
+		if (Key == ClickSyncTxKey)
 		{
-			ButtonAttempts = 0; // the Click works, a flaky device counts from scratch again
-			// only the edge counts; the Click repeats the state in a burst
-			if (bPlus && !bButtonPlus && GButtonRight < 4)
+			// sync-tx: the pod echoes RideOn when the plain session is open; FF 05 may report a stop too
+			if (Size >= 6 && FMemory::Memcmp(Data, "RideOn", 6) == 0)
 			{
-				++GButtonRight;
+				ClickAck(Link);
 			}
-			if (bMinus && !bButtonMinus && GButtonLeft < 4)
+			else if (WLBleParse::ClickV2Stopped(Data, Size))
 			{
-				++GButtonLeft;
+				ClickStopped(Link);
 			}
-			bButtonPlus = bPlus;
-			bButtonMinus = bMinus;
+			return;
+		}
+		if (Key != ClickNotifyKey)
+		{
+			return; // OAD notifications of a v2 pod are none of our business
+		}
+		if (WLBleParse::ClickV2Challenge(Data, Size))
+		{
+			Target.bClickAcked = false; // a new challenge needs a fresh ack
+			ClickAck(Link);
+			return;
+		}
+		if (WLBleParse::ClickV2Stopped(Data, Size))
+		{
+			ClickStopped(Link);
+			return;
+		}
+		uint32 Pressed = 0;
+		bool bFrame = false;
+		if (Target.bClickV2)
+		{
+			bFrame = WLBleParse::ClickV2Button(Data, Size, Pressed);
+		}
+		else
+		{
+			bool bPlus = false;
+			bool bMinus = false;
+			bFrame = WLBleParse::ClickButton(Data, Size, bPlus, bMinus);
+			Pressed = (bPlus ? WLBleParse::ClickRight : 0u) | (bMinus ? WLBleParse::ClickLeft : 0u);
+		}
+		if (bFrame)
+		{
+			// 131.1: only a button frame is the pod's own transmission, and only that keeps it awake
+			UE_LOG(LogTemp, Verbose, TEXT("WL BLE Click%s frame 0x%08x"), ClickSideLabel(Target.ClickSide), Pressed);
+			Target.ClickActivity = Now;
+			Target.ClickAttempts = 0; // the Click works, a flaky device counts from scratch again
+			// 2.8: a v1 Click's + and - act like arrow right/left as before. 131.1: the v2 pair mirrors
+			// every press, so ClickButtons fires a button only once across both pods
+			for (uint32 Bits = ClickButtons.Update(ClickSlot(Link), Pressed); Bits != 0; Bits &= Bits - 1)
+			{
+				const WLBle::EButton Button = WLBle::ClickButtonForBit(Bits & ~(Bits - 1));
+				if (Button != WLBle::EButton::None)
+				{
+					WLBle::PushButton(Button);
+				}
+			}
 		}
 		return;
 	}
@@ -1806,12 +2165,15 @@ void FWLBleWorker::Assign(WLBle::EChannel Channel, const FString& Id)
 	SetWanted(Channel, Id);
 }
 
-void FWLBleWorker::SetPairing(bool bPairing)
+void FWLBleWorker::SetPairing(bool bWanted)
 {
-	this->bPairing = bPairing;
+	bPairing = bWanted;
 	if (bPairing)
 	{
-		ButtonAttempts = 0; // device picker is a fresh attempt
+		for (const ELink Link : { ELink::Buttons, ELink::Buttons2 })
+		{
+			Links[static_cast<int32>(Link)].ClickAttempts = 0; // device picker is a fresh attempt
+		}
 	}
 	UpdateScan();
 }
@@ -1838,16 +2200,24 @@ void FWLBleWorker::WatchPower(bool bWatch)
 void FWLBleWorker::WatchButtons(bool bWatch)
 {
 	GWatchButtons = bWatch;
-	if (bWatch)
+	for (const ELink Link : { ELink::Buttons, ELink::Buttons2 })
 	{
-		ButtonAttempts = 0;
+		FLink& Target = Links[static_cast<int32>(Link)];
+		if (bWatch)
+		{
+			Target.ClickAttempts = 0;
+			continue;
+		}
+		DetachLink(Link);
+		Target.bClickUnlocked = false;
+		Target.bClickNotify = false;
+		Target.bClickAcked = false;
+		Target.bClickResetSent = false;
+		ClickButtons.Reset(ClickSlot(Link));
 	}
-	if (!bWatch && Links[static_cast<int32>(ELink::Buttons)].Address != 0)
+	if (!bWatch)
 	{
-		DetachLink(ELink::Buttons);
-		bButtonPlus = false;
-		bButtonMinus = false;
-		bClickUnlocked = false;
+		bClickV2Seen = false;
 	}
 	UpdateScan();
 }
@@ -1886,6 +2256,9 @@ bool WLBle::Start()
 
 void WLBle::Stop()
 {
+	while (TakeButton() != EButton::None)
+	{
+	}
 	FScopeLock Lock(&GWorkerLock);
 	if (!GWorker)
 	{
@@ -2067,24 +2440,14 @@ void WLBle::WatchButtons(bool bWatch)
 		return;
 	}
 	GWatchButtons = bWatch;
+	if (!bWatch)
+	{
+		while (TakeButton() != EButton::None)
+		{
+		}
+	}
 	FWLBleWorker* Worker = GWorker;
 	Worker->PostEvent([Worker, bWatch]() { Worker->WatchButtons(bWatch); });
-}
-
-WLBle::EButton WLBle::TakeButton()
-{
-	// The game thread is the only consumer; the BLE thread only counts up
-	if (GButtonRight > 0)
-	{
-		GButtonRight--;
-		return EButton::Right;
-	}
-	if (GButtonLeft > 0)
-	{
-		GButtonLeft--;
-		return EButton::Left;
-	}
-	return EButton::None;
 }
 
 bool WLBle::HasData()

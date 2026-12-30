@@ -1733,12 +1733,12 @@ void AWLRoad::AddStationDecor(UMaterialInterface* Plating, UMaterialInterface* G
 		}
 		// Two rovers per stretch, so the ring is busy wherever the rider comes past
 		DeckRovers.Add({ Body, Slot % StationWideSpansCm.Num(), Spec.PhaseCm, Spec.SpeedCm, Spec.OutCm,
-			-Union.Min.Z * Scale, Spec.LengthM * 50.f, YawOffsetDeg, FVector2D(Center.X, Center.Y) * Scale });
+			float(-Union.Min.Z * Scale), Spec.LengthM * 50.f, YawOffsetDeg, FVector2D(Center.X, Center.Y) * Scale });
 	}
 
 	UE_LOG(LogTemp, Display, TEXT("WL station decor: %d reactors with lasers, %d hangar parts, %d deck outposts, "
 		"%d ships on orbits, %d cargo lorries, %d droids, %d astronauts, %d drones, %d rovers"),
-		UE_ARRAY_COUNT(WLStation::ReactorShares), DockParts.Instances.Num() + DockGlow.Instances.Num(), UE_ARRAY_COUNT(Decor),
+		(int32)UE_ARRAY_COUNT(WLStation::ReactorShares), DockParts.Instances.Num() + DockGlow.Instances.Num(), (int32)UE_ARRAY_COUNT(Decor),
 		OrbitShips.Num(), LorryCount, DroidCount, CrewCount, StationDrones.Num(), DeckRovers.Num());
 	UE_LOG(LogTemp, Display, TEXT("WL station deck: %.0f m full width in %d spans, lap %.0f m"),
 		StationWideCm / 100.f, StationWideSpansCm.Num(), Spline ? Spline->GetSplineLength() / 100.f : 0.f);

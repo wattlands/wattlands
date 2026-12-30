@@ -22,10 +22,10 @@ bool FWLPedalLeanTest::RunTest(const FString& Parameters)
 	const float Steady = WLPhysics::PedalLeanAmplitudeDeg(85.f, 0.6f, 0.f);
 	TestTrue(TEXT("steady is small"), Steady > 0.4f && Steady < 2.f);
 	TestTrue(TEXT("more with effort"), WLPhysics::PedalLeanAmplitudeDeg(85.f, 1.2f, 0.f) > Steady);
-	TestTrue(TEXT("more standing"), WLPhysics::PedalLeanAmplitudeDeg(85.f, 0.6f, 1.f) > Steady);
+	TestTrue(TEXT("more standing, away from the pushing leg"), WLPhysics::PedalLeanAmplitudeDeg(85.f, 0.6f, 1.f) < -Steady);
 	TestTrue(TEXT("low cadence rocks less"), WLPhysics::PedalLeanAmplitudeDeg(30.f, 0.6f, 0.f) < Steady);
 	TestTrue(TEXT("spinning rocks more"), WLPhysics::PedalLeanAmplitudeDeg(100.f, 0.6f, 0.f) > Steady);
-	TestTrue(TEXT("sprint stays a wobble"), WLPhysics::PedalLeanAmplitudeDeg(120.f, 1.2f, 1.f) < 5.f);
+	TestTrue(TEXT("sprint stays a wobble"), FMath::Abs(WLPhysics::PedalLeanAmplitudeDeg(120.f, 1.2f, 1.f)) < 5.f);
 
 	// The pushing leg tips the bike to its side: right pedal at the front-bottom (135°) tips right, left (315°) left
 	TestEqual(TEXT("right push tips right"), WLPhysics::PedalLeanDeg(3.f * UE_PI / 4.f, 2.f), 2.f, 0.001f);

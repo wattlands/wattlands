@@ -11,7 +11,7 @@ Kept out of setup_materials.py on purpose: that file holds parked rider-texture 
   every frame, and the station models of make_station_models.py in /Game/Space/Models.
 WL_SPACE_REIMPORT=1 imports redrawn textures and rebuilt models again.
 Invocation (headless):
-  UnrealEditor-Cmd Wattlands.uproject -ExecutePythonScript=Scripts/setup_space.py -unattended -nullrhi
+  UnrealEditor-Cmd Wattlands.uproject -ExecutePythonScript=Scripts/setup_space.py -unattended -RenderOffScreen
 """
 import math
 import os

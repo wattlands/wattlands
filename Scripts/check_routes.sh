@@ -10,7 +10,7 @@
 # not finish. Batches run in parallel: the ride is CPU-bound and three instances fit the Mac, but no perf
 # numbers may be taken while they run.
 set -o pipefail
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORLD=Coast
 [[ $# -gt 0 && $1 != --* ]] && { WORLD=$1; shift; }

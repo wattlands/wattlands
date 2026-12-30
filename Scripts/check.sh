@@ -10,7 +10,7 @@
 # SKIP_SHOTS=1 is the old spelling of --fast. Reports: Saved/Check/ (deleted at start, so never redirect
 # this script's own output into that folder).
 setopt pipefail
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/Wattlands.uproject"
 OUT="$ROOT/Saved/Check"
@@ -101,12 +101,13 @@ PY_TESTS=(
   "Scripts/prepare_fab_assets.py --selftest|Fab decal names"
   "Scripts/world_path.py --selftest|World map paths"
   "Scripts/world_package.py --selftest|World packages (package_world.sh, package_mac.sh base check)"
+  "Scripts/content_package.py --selftest|Content packs (package_mac.sh lists, chunk mode, Dist/Content)"
 )
 
 # Syntax of every Python file (Blender/editor scripts have no selftest; compile() catches typos without
-# importing bpy/unreal and without writing __pycache__). With the engine's Python (3.11), the oldest of the
-# three interpreters (Blender 3.13, Homebrew 3.15): newer syntax would pass here and break build_all.sh later.
-PY_OLDEST="$UE/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
+# importing bpy/unreal and without writing __pycache__). With the engine's Python (3.13 since UE 5.9; Blender has
+# the same, Homebrew 3.15): newer syntax would pass here and break build_all.sh later.
+PY_OLDEST="$UE/Engine/Binaries/ThirdParty/Python3/3.13/Mac/bin/python3"
 [[ -x $PY_OLDEST ]] || PY_OLDEST=python3
 python_syntax() {
   local files=("$ROOT"/Scripts/*.py(N) "$ROOT"/Server/*.py(N))
@@ -217,7 +218,7 @@ if [[ -z $FAST ]]; then
     grep -q "WL Dev: shot at" "$OUT/game-$MAP.log" && [[ -n $SHOT ]] || fail "$MAP: no screenshot produced"
     # Material errors are in the indented following line, hence -A1. Crashes after the screenshot
     # (check(), signal) are only visible in the log: "Assertion failed" or "Critical error" (Mac)
-    grep -A1 -E "Failed to compile|Failed to find script package|type mismatch|Ensure condition failed|Fatal error|Assertion failed|Critical error|Unhandled Exception|LogPython: Error" "$OUT/game-$MAP.log" > "$OUT/game-$MAP-errors.log" \
+    grep -A1 -E "Failed to compile|Failed to find script package|type mismatch|Ensure condition failed|Fatal error|Assertion failed|Critical error|Unhandled Exception|LogPython: Error|missing usage flag" "$OUT/game-$MAP.log" > "$OUT/game-$MAP-errors.log" \
       && fail "$MAP: errors in log (see $OUT/game-$MAP-errors.log)"
     [[ -n $SHOT ]] && print "  $SHOT"
     for KM in ${=EXTRA_KM[$MAP]}; do

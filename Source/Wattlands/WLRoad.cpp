@@ -4056,7 +4056,7 @@ void AWLRoad::AddNetworkLandmarks()
 	UMaterialInterface* Dark = ColorMaterial(FLinearColor(0.08f, 0.08f, 0.1f), 0.5f);
 	// 3 km cull: the lantern and the roof tip are under 3 m and would otherwise be cut at 250 m while the
 	// tower itself stays (the lighthouses stand 400-800 m from the road)
-	UInstancedStaticMeshComponent* Layers[] = { AddCubeLayer(Stone, 3000.f), AddCubeLayer(White, 3000.f),
+	UInstancedStaticMeshComponent* CubeLayers[] = { AddCubeLayer(Stone, 3000.f), AddCubeLayer(White, 3000.f),
 		AddCubeLayer(Red, 3000.f), AddCubeLayer(Glass, 3000.f), AddCubeLayer(Dark, 3000.f) };
 	auto Cube = [](UInstancedStaticMeshComponent* Layer, const FVector& Where, const FRotator& Rot, const FVector& Size)
 	{
@@ -4100,7 +4100,7 @@ void AWLRoad::AddNetworkLandmarks()
 		// a wider plinth; the keeper's house stays. The scatter keeps 15 m clear round the tower
 		if (LighthouseMesh)
 		{
-			Cube(Layers[0], At2(Spot, Ground + 50.f), Rot, FVector(8.f, 8.f, 1.f));
+			Cube(CubeLayers[0], At2(Spot, Ground + 50.f), Rot, FVector(8.f, 8.f, 1.f));
 			// The model's doors face its ±Y: turned a quarter, one faces the keeper's house and the road
 			Structures.FindOrAdd(LighthouseMesh).Add(FTransform(FRotator(0.f, Rot.Yaw + 90.f, 0.f), At2(Spot, Ground + 100.f)));
 			KeepOut.Add(FVector(Spot.X, Spot.Y, 1500.f));
@@ -4108,24 +4108,24 @@ void AWLRoad::AddNetworkLandmarks()
 		else
 		{
 			// Plinth, three tapering stages, gallery, lantern and a red roof; a keeper's house behind
-			Cube(Layers[0], At2(Spot, Ground + 50.f), Rot, FVector(6.f, 6.f, 1.f));
+			Cube(CubeLayers[0], At2(Spot, Ground + 50.f), Rot, FVector(6.f, 6.f, 1.f));
 			float Z = Ground + 100.f;
 			for (const float Width : { 4.8f, 3.9f, 3.1f })
 			{
-				Cube(Layers[1], At2(Spot, Z + 250.f), Rot, FVector(Width, Width, 5.f));
+				Cube(CubeLayers[1], At2(Spot, Z + 250.f), Rot, FVector(Width, Width, 5.f));
 				Z += 500.f;
 			}
-			Cube(Layers[4], At2(Spot, Z + 15.f), Rot, FVector(4.4f, 4.4f, 0.3f)); // gallery
+			Cube(CubeLayers[4], At2(Spot, Z + 15.f), Rot, FVector(4.4f, 4.4f, 0.3f)); // gallery
 			Z += 30.f;
-			Cube(Layers[3], At2(Spot, Z + 120.f), Rot, FVector(2.4f, 2.4f, 2.4f)); // lantern
+			Cube(CubeLayers[3], At2(Spot, Z + 120.f), Rot, FVector(2.4f, 2.4f, 2.4f)); // lantern
 			Z += 240.f;
-			Cube(Layers[2], At2(Spot, Z + 40.f), Rot, FVector(3.f, 3.f, 0.8f));
+			Cube(CubeLayers[2], At2(Spot, Z + 40.f), Rot, FVector(3.f, 3.f, 0.8f));
 			Z += 80.f;
-			Cube(Layers[2], At2(Spot, Z + 30.f), Rot, FVector(2.f, 2.f, 0.6f));
+			Cube(CubeLayers[2], At2(Spot, Z + 30.f), Rot, FVector(2.f, 2.f, 0.6f));
 			Z += 60.f;
-			Cube(Layers[2], At2(Spot, Z + 25.f), Rot, FVector(1.f, 1.f, 0.5f));
+			Cube(CubeLayers[2], At2(Spot, Z + 25.f), Rot, FVector(1.f, 1.f, 0.5f));
 			// Door towards the road
-			Cube(Layers[4], At2(Spot, Ground + 210.f) - FVector(Dir.X, Dir.Y, 0.f) * 250.f, Rot, FVector(0.3f, 1.4f, 2.2f));
+			Cube(CubeLayers[4], At2(Spot, Ground + 210.f) - FVector(Dir.X, Dir.Y, 0.f) * 250.f, Rot, FVector(0.3f, 1.4f, 2.2f));
 		}
 		// The keeper's house 12 m behind the tower, on the ground under it
 		const FVector2D HouseSpot = Spot - Dir * 1200.f;
@@ -4137,8 +4137,8 @@ void AWLRoad::AddNetworkLandmarks()
 		}
 		else
 		{
-			Cube(Layers[1], House + FVector(0.f, 0.f, 175.f), Rot, FVector(8.f, 6.f, 3.5f));
-			Cube(Layers[2], House + FVector(0.f, 0.f, 380.f), Rot, FVector(8.6f, 6.6f, 0.6f));
+			Cube(CubeLayers[1], House + FVector(0.f, 0.f, 175.f), Rot, FVector(8.f, 6.f, 3.5f));
+			Cube(CubeLayers[2], House + FVector(0.f, 0.f, 380.f), Rot, FVector(8.6f, 6.6f, 0.6f));
 		}
 		++Lighthouses;
 	}
@@ -5659,6 +5659,10 @@ void AWLRoad::AddRibbon(float WidthM, float ThicknessM, float TopOffsetM, UMater
 	const float Step = Length / NumSegments;
 	auto Heading = [PathSpline](float D) { return PathSpline->GetTangentAtDistanceAlongSpline(D, ESplineCoordinateSpace::Local).GetSafeNormal2D(); };
 	auto Climb = [PathSpline](float D) { return PathSpline->GetTangentAtDistanceAlongSpline(D, ESplineCoordinateSpace::Local).GetSafeNormal().Z; };
+	auto Height = [PathSpline](float D) { return static_cast<float>(PathSpline->GetLocationAtDistanceAlongSpline(D, ESplineCoordinateSpace::Local).Z); };
+	// 127.1: the bike rides the line itself. At the ends of the Coast bridges the pieces lay up to 44 cm off it, so it dived
+	// into the asphalt and then rode in the air. 2 cm (a dash of 6 m floated over 5) cost the Coast 3 % more pieces
+	constexpr float MaxSagCm = 2.f;
 	// Offset along the tilted cross-section axis, not perpendicular: with thick ribbons
 	// a perpendicular offset would push the top side forward on a slope (across the road).
 	const FVector2D Offset(0.f, (TopOffsetM - ThicknessM * 0.5f) * 100.f);
@@ -5689,7 +5693,8 @@ void AWLRoad::AddRibbon(float WidthM, float ThicknessM, float TopOffsetM, UMater
 		// 120: also over a crest: a piece is straight along its length, over a change of 8 % each way it lay 40 cm under the
 		// ground. 5 % over 20 m are 12 cm, less than the 15 the ground keeps below the asphalt
 		while (End - Start > 200.f && (FVector::DotProduct(Heading(Start), Heading(End)) < 0.97f
-			|| FMath::Abs(Climb(Start) - Climb(End)) * (End - Start) > 0.05f * 2000.f))
+			|| FMath::Abs(Climb(Start) - Climb(End)) * (End - Start) > 0.05f * 2000.f
+			|| WLChordSagCm(Height, Start, End) > MaxSagCm))
 		{
 			End = Start + (End - Start) * 0.5f;
 		}

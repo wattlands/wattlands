@@ -57,9 +57,12 @@ namespace WLPhysics
 	// side: tiny at a steady pace, more with effort and out of the saddle, none while coasting. Spinning rocks a
 	// little more than grinding, but only up to 1.2x, so a sprint stays a wobble rather than a swerve.
 	// 26.10.2026 on request half as far as in 23.10: ±0.56° steady, at most ±2.3° in a sprint.
+	// 129.2: out of the saddle it is the other way round (negative): the rider pulls the bar up on the side of the
+	// pushing leg, so the bike tips away from it
 	inline float PedalLeanAmplitudeDeg(float CadenceRpm, float Effort, float StandAlpha)
 	{
-		return 0.5f * FMath::Clamp(CadenceRpm / 85.f, 0.f, 1.2f) * (0.4f + 1.2f * Effort + 2.f * StandAlpha);
+		const float Seated = 0.4f + 1.2f * Effort;
+		return 0.5f * FMath::Clamp(CadenceRpm / 85.f, 0.f, 1.2f) * FMath::Lerp(Seated, -(Seated + 2.f), StandAlpha);
 	}
 
 	// Roll in degrees for a crank angle in radians; positive tips right (the convention of the turn lean)

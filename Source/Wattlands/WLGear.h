@@ -193,6 +193,10 @@ namespace WLGear
 		uint8 Hairstyle = 0; // 0 short, 1 ponytail
 		float Scale = 1.f;    // build of the figure, 0.94-1.05
 		float TorsoDeg = 0.f; // posture streak added to the seated torso angle, -4-4 degrees (concept 3.2)
+		// 129.5: shorts and socks, eyes, and the jersey's print: alpha 0 a darker shade of the cloth, 1 the colour
+		FLinearColor Shorts, Socks, Iris, Print;
+		float PrintAmount = 1.f; // 0 a plain jersey
+		float Sleeves = 0.f;     // 1 the sleeves in the print's colour
 	};
 
 	inline FWLBotLook BotLook(const FString& Seed)
@@ -217,6 +221,18 @@ namespace WLGear
 		Look.Shoes = Gear(EWLGearSlot::Shoes);
 		Look.Scale = Rng.FRandRange(0.94f, 1.05f);
 		Look.TorsoDeg = Rng.FRandRange(-4.f, 4.f);
+		// 129.5: drawn last, so every rider keeps the look it had
+		static const FLinearColor Shorts[] = { { 0.012f, 0.018f, 0.045f }, { 0.012f, 0.012f, 0.013f }, { 0.045f, 0.047f, 0.052f }, { 0.040f, 0.012f, 0.016f } };
+		static const FLinearColor Socks[] = { { 0.80f, 0.80f, 0.82f }, { 0.015f, 0.022f, 0.06f }, { 0.02f, 0.02f, 0.02f }, { 0.55f, 0.05f, 0.05f }, { 0.10f, 0.30f, 0.45f } };
+		static const FLinearColor Irises[] = { { 0.10f, 0.055f, 0.025f }, { 0.10f, 0.055f, 0.025f }, { 0.09f, 0.20f, 0.34f }, { 0.10f, 0.17f, 0.09f }, { 0.20f, 0.23f, 0.25f } };
+		static const FLinearColor Prints[] = { { 0.f, 0.f, 0.f, 0.f }, { 0.85f, 0.85f, 0.87f, 1.f }, { 0.02f, 0.02f, 0.025f, 1.f }, { 0.55f, 0.05f, 0.05f, 1.f }, { 0.05f, 0.20f, 0.40f, 1.f } };
+		auto Pick = [&](const auto& From) { return From[Rng.RandRange(0, UE_ARRAY_COUNT(From) - 1)]; };
+		Look.Shorts = Pick(Shorts);
+		Look.Socks = Pick(Socks);
+		Look.Iris = Pick(Irises);
+		Look.Print = Pick(Prints);
+		Look.PrintAmount = Rng.FRand() < 0.7f ? 1.f : 0.f;
+		Look.Sleeves = Rng.FRand() < 0.4f ? 1.f : 0.f;
 		return Look;
 	}
 

@@ -2236,7 +2236,7 @@ void AWLRoad::AddTownCars()
 					continue;
 				}
 				// On the right one parks in the direction of the road, on the left facing it
-				Places.FindOrAdd(Model).Add(FTransform(FRotator(0.f, At.Rotator().Yaw + (Side < 0.f ? 180.f : 0.f), 0.f), At.GetLocation()));
+				Places.FindOrAdd(Model).Add(FTransform(WLParkedRotation(At.Rotator(), Side < 0.f), At.GetLocation()));
 				Paints.FindOrAdd(Model).Add(Colors[Paint]);
 				KeepOut.Add(FVector(At.GetLocation().X, At.GetLocation().Y, 240.f));
 				++Parked;
@@ -2311,7 +2311,7 @@ void AWLRoad::AddParkedCars()
 				continue;
 			}
 			// On the right you park in the direction of travel, on the left facing it
-			const FRotator Park(0.f, Along.Yaw + (Side < 0.f ? 180.f : 0.f), 0.f);
+			const FRotator Park = WLParkedRotation(Along, Side < 0.f);
 			UMaterialInterface* Paint = RandomPaint(Rng);
 			const int32 AnyCar = Rng.RandRange(0, CarModels - 1);
 			const int32 Model = Rng.FRand() < 0.2f ? VanModel : AnyCar;
@@ -2420,7 +2420,7 @@ void AWLRoad::AddAnimals()
 		// the river, a drop beside the road, other legs of the lap, side paths and whatever keeps the decor out.
 		// Snakes and lizards pass under a guard rail's beam, a monkey would stand in it.
 		float D = -1.f;
-		FVector P, Right, Forward, Center;
+		FVector P, Right, Forward, Center = FVector::ZeroVector;
 		for (int32 Try = 0; Try < 10 && D < 0.f; ++Try)
 		{
 			const float At = bDevCamels ? FMath::Clamp(CamelsKm * 100000.f, 4000.f, Length - 4000.f)

@@ -10,7 +10,7 @@
 # both back, also after a failure. WL_RELEASES=<dir> takes the base release data from <dir>/<release>/Mac instead
 # of Releases/ (a backup, or a test base cooked with -createreleaseversionroot).
 set -euo pipefail
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/Wattlands.uproject"
 COOK_ONLY=0
@@ -66,6 +66,13 @@ fi
 
 # 69.6: an existing version is refused here, before the cook, not after it
 python3 -I "$ROOT/Scripts/world_package.py" check-version "$ID" "$RELEASE" "$ROOT/Dist/Worlds" $REPLACE
+# 130.4: a chunked base cook (Scripts/package_mac.sh) leaves bGenerateChunks in Config/DefaultGame.ini while it
+# runs; a DLC cook then names the plugin pak pakchunk0 inside the DLC name and the world store would miss it.
+if grep -q "^bGenerateChunks=True" "$ROOT/Config/DefaultGame.ini"; then
+  print -u2 "Config/DefaultGame.ini has bGenerateChunks=True (base cook running, or content_package.py chunk-mode off was not run)"
+  print -u2 "package_world.sh needs the chunk settings off in Config/DefaultGame.ini: wait for package_mac.sh to finish"
+  exit 1
+fi
 
 trap 'python3 -I "$ROOT/Scripts/world_package.py" cook-mode off "$ID"' EXIT
 # zsh runs a plain EXIT trap only on a normal exit: a signal must end the script through exit for it to run

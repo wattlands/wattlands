@@ -35,10 +35,8 @@ static std::atomic<double> GLastPulse(-1.0e9);
 static std::atomic<bool> GControl(false); // control point (0x2AD9) found on the power source
 // Spindown/calibration (2.6): 0 = not started, 1 = running, 2 = done, 3 = error, 4 = stop pedaling
 static std::atomic<int32> GSpinDown(0);
-// 2.8: buttons of the Click remote (v1); one edge per press, the game thread picks them up
+// 2.8: buttons of the Click remote; edges go into WLBle::PushButton, the game thread picks them up
 static std::atomic<bool> GWatchButtons(false);
-static std::atomic<int32> GButtonLeft(0);
-static std::atomic<int32> GButtonRight(0);
 
 // The Click advertises a service of its own; the short form of the UUID would only be "0000"
 static NSString* FullUuid(CBUUID* Uuid)
@@ -50,6 +48,30 @@ static bool IsClickService(CBUUID* Uuid)
 {
 	return [FullUuid(Uuid) isEqualToString:@"00000001-19ca-4651-86e5-fa29dcdd09d1"];
 }
+
+// 131.1: Click v2 pods advertise the vendor service 0xFC82 (the 19ca service only lives inside it).
+// CoreBluetooth hands out a 16-bit CBUUID as "FC82", the full 128-bit form carries FC82 at position 4.
+static bool IsClickV2Service(CBUUID* Uuid)
+{
+	NSString* Full = [Uuid UUIDString];
+	NSString* Short = Full.length >= 8 ? [Full substringWithRange:NSMakeRange(4, 4)] : Full;
+	return [Short caseInsensitiveCompare:@"FC82"] == NSOrderedSame;
+}
+
+// 131.1: Click manufacturer data byte after the company id 0x094A (0x09 = Click v1, 0x0A right, 0x0B left)
+static constexpr uint8 ClickSideV1 = 0x09;
+static constexpr uint8 ClickSideRight = 0x0A;
+static constexpr uint8 ClickSideLeft = 0x0B;
+
+static const TCHAR* ClickSideLabel(uint8 Side)
+{
+	return Side == ClickSideLeft ? TEXT(" left") : Side == ClickSideRight ? TEXT(" right") : TEXT("");
+}
+
+// 131.1: full UUID keys of the Click characteristics (the buttons link keys them by full UUID)
+static NSString* const ClickNotifyUuid = @"00000002-19ca-4651-86e5-fa29dcdd09d1";
+static NSString* const ClickControlUuid = @"00000003-19ca-4651-86e5-fa29dcdd09d1";
+static NSString* const ClickOadUuid = @"00000100-19ca-4651-86e5-fa29dcdd09d1";
 
 static bool IsOff(NSString* Wanted)
 {
@@ -124,6 +146,22 @@ static NSString* ShortUuid(CBUUID* Uuid)
 	return Full.length >= 8 ? [Full substringWithRange:NSMakeRange(4, 4)] : Full;
 }
 
+// 131.1: one Click connection. v1 is a single pod; Click v2 is a pair (left and right pod, both named
+// "Zwift Click", the side byte in the manufacturer data), so two connections.
+struct FClickSlot
+{
+	CBPeripheral* Peripheral;             // nil = free
+	NSMutableDictionary* Characteristics; // full UUID -> CBCharacteristic
+	bool bV2;
+	uint8 Side;
+	bool bUnlocked;  // handshake written
+	bool bAcked;     // FF 04 00 sent
+	bool bResetSent; // reset sent for a stop notice or an idle pod
+	int32 Attempts;  // give up after a few failed attempts instead of scanning every second
+	int32 Retries;   // failed handshake writes
+	double Activity; // CFAbsoluteTime of the last frame from this pod
+};
+
 @interface WLBleDelegate : NSObject <CBCentralManagerDelegate, CBPeripheralDelegate>
 {
 @public
@@ -155,13 +193,10 @@ static NSString* ShortUuid(CBUUID* Uuid)
 	NSString* WantedPulse;
 	NSString* WantedCadence;
 	bool bPairing; // pairing screen open: scanning continues even when both connections are up
-	CBPeripheral* Buttons; // 2.8: Click remote (v1), third connection without measurements
-	NSMutableDictionary* ButtonCharacteristics;
-	bool bButtonPlus;  // last reported state, for edge detection
-	bool bButtonMinus;
-	bool bClickUnlocked; // "RideOn" is written and buttons are subscribed
-	int32 ButtonAttempts; // give up after a few failed attempts instead of scanning every second
-	int32 ClickRetries;    // handshake writes that failed
+	// 2.8/131.1: Click remotes, third and fourth connection without measurements (v1: slot 0; v2: left 0, right 1)
+	FClickSlot ClickSlots[2];
+	bool bClickV2Seen; // a v2 pod advertised: both pods of the pair are wanted
+	WLBleParse::FClickButtons ClickButtons; // 131.1: edge state shared by the two pods (mirrored presses)
 }
 - (void)startScan;
 - (void)connectPower:(CBPeripheral*)peripheral;
@@ -172,7 +207,14 @@ static NSString* ShortUuid(CBUUID* Uuid)
 - (void)setWanted:(WLBle::EChannel)Channel value:(NSString*)Value;
 - (void)applyWanted:(WLBle::EChannel)Channel;
 - (CBPeripheral*)peripheralForWanted:(NSString*)Wanted;
-- (void)clickHandshake;
+- (int32)clickSlotFor:(CBPeripheral*)peripheral;
+- (int32)freeClickSlot:(uint8)Side;
+- (void)clickHandshake:(int32)Slot;
+- (void)clickWrite:(int32)Slot data:(const TArray<uint8>&)Data;
+- (void)clickAck:(int32)Slot;
+- (void)clickStopped:(int32)Slot;
+- (void)clickKeepalive:(int32)Slot;
+- (void)dropClick:(int32)Slot failed:(bool)bFailed;
 @end
 
 @implementation WLBleDelegate
@@ -203,15 +245,53 @@ static NSString* ShortUuid(CBUUID* Uuid)
 		WantedPulse = nil;
 		WantedCadence = nil;
 		bPairing = false;
-		Buttons = nil;
-		ButtonCharacteristics = [[NSMutableDictionary alloc] init];
-		bButtonPlus = false;
-		bButtonMinus = false;
-		bClickUnlocked = false;
-		ButtonAttempts = 0;
-		ClickRetries = 0;
+		for (int32 Slot = 0; Slot < 2; ++Slot)
+		{
+			ClickSlots[Slot].Peripheral = nil;
+			ClickSlots[Slot].Characteristics = [[NSMutableDictionary alloc] init];
+			ClickSlots[Slot].bV2 = false;
+			ClickSlots[Slot].Side = 0;
+			ClickSlots[Slot].bUnlocked = false;
+			ClickSlots[Slot].bAcked = false;
+			ClickSlots[Slot].bResetSent = false;
+			ClickSlots[Slot].Attempts = 0;
+			ClickSlots[Slot].Retries = 0;
+			ClickSlots[Slot].Activity = 0.0;
+			ClickButtons.Held[Slot] = 0;
+		}
+		bClickV2Seen = false;
 	}
 	return self;
+}
+
+- (int32)clickSlotFor:(CBPeripheral*)peripheral
+{
+	for (int32 Slot = 0; Slot < 2; ++Slot)
+	{
+		if (ClickSlots[Slot].Peripheral == peripheral)
+		{
+			return Slot;
+		}
+	}
+	return -1;
+}
+
+// 131.1: left pod -> slot 0, right pod -> slot 1; a v1 Click or a pod without side byte takes the first free slot
+- (int32)freeClickSlot:(uint8)Side
+{
+	if (Side == ClickSideLeft || Side == ClickSideRight)
+	{
+		const int32 Slot = Side == ClickSideLeft ? 0 : 1;
+		return ClickSlots[Slot].Peripheral == nil && ClickSlots[Slot].Attempts < 5 ? Slot : -1;
+	}
+	for (int32 Slot = 0; Slot < 2; ++Slot)
+	{
+		if (ClickSlots[Slot].Peripheral == nil && ClickSlots[Slot].Attempts < 5)
+		{
+			return Slot;
+		}
+	}
+	return -1;
 }
 
 - (void)connectTracked:(CBPeripheral*)peripheral
@@ -266,7 +346,7 @@ static NSString* ShortUuid(CBUUID* Uuid)
 
 - (bool)isTracked:(CBPeripheral*)peripheral
 {
-	return peripheral == Connected || peripheral == Sensor || peripheral == Buttons;
+	return peripheral == Connected || peripheral == Sensor || [self clickSlotFor:peripheral] >= 0;
 }
 
 - (void)connectSensor:(CBPeripheral*)peripheral services:(NSUInteger)Services replace:(bool)bReplace
@@ -340,7 +420,13 @@ static NSString* ShortUuid(CBUUID* Uuid)
 	}
 	const bool bNeedPower = Connected == nil && !IsOff(WantedPower) && (GWatchPower || WantedPower != nil);
 	const bool bNeedSensor = Sensor == nil && !(IsOff(WantedPulse) && IsOff(WantedCadence));
-	const bool bNeedButtons = GWatchButtons && Buttons == nil && ButtonAttempts < 5;
+	// 131.1: a v2 pair needs both pods, a v1 Click only one
+	const int32 ClickWanted = bClickV2Seen ? 2 : 1;
+	bool bNeedButtons = false;
+	for (int32 Slot = 0; GWatchButtons && Slot < ClickWanted; ++Slot)
+	{
+		bNeedButtons = bNeedButtons || (ClickSlots[Slot].Peripheral == nil && ClickSlots[Slot].Attempts < 5);
+	}
 	const bool bNeeded = bPairing || bNeedPower || bNeedSensor || bNeedButtons;
 	bScanWanted = bNeeded;
 	if (Central == nil || Central.state != CBManagerStatePoweredOn)
@@ -490,9 +576,13 @@ static NSString* ShortUuid(CBUUID* Uuid)
 			[Central connectPeripheral:Sensor options:nil];
 			[self startConnectTimeout:Sensor]; // 101.1: the same attempt can hang instead of failing
 		}
-		if (Buttons != nil && Buttons.state != CBPeripheralStateConnected)
+		for (int32 Slot = 0; Slot < 2; ++Slot)
 		{
-			[Central connectPeripheral:Buttons options:nil];
+			CBPeripheral* Pod = ClickSlots[Slot].Peripheral;
+			if (Pod != nil && Pod.state != CBPeripheralStateConnected)
+			{
+				[Central connectPeripheral:Pod options:nil];
+			}
 		}
 	}
 	else
@@ -517,16 +607,23 @@ static NSString* ShortUuid(CBUUID* Uuid)
 	// 24.8: the manufacturer data starts with the 16-bit company identifier (little endian, Bluetooth SIG);
 	// the module keeps the number and names it in the UI language
 	NSData* ManufacturerData = (NSData*)advertisementData[CBAdvertisementDataManufacturerDataKey];
+	// 131.1: the Click side byte follows the company id: 0x0A right, 0x0B left, 0x09 v1
+	uint8 ClickSide = 0;
 	if (ManufacturerData.length >= 2)
 	{
 		const uint8* Bytes = static_cast<const uint8*>(ManufacturerData.bytes);
 		Device.CompanyId = int32(Bytes[0]) | (int32(Bytes[1]) << 8);
+		if (ManufacturerData.length >= 3 && Device.CompanyId == 0x094A)
+		{
+			ClickSide = Bytes[2];
+		}
 	}
 	bool bFitnessMachine = false;
 	bool bCyclingPower = false;
 	bool bHeartStrap = false;
 	bool bSpeedCadence = false;
-	bool bClick = false;
+	bool bClickV2 = ClickSide == ClickSideLeft || ClickSide == ClickSideRight;
+	bool bClick = bClickV2 || ClickSide == ClickSideV1;
 	for (CBUUID* Service in (NSArray*)advertisementData[CBAdvertisementDataServiceUUIDsKey])
 	{
 		NSString* Uuid = ShortUuid(Service);
@@ -535,6 +632,7 @@ static NSString* ShortUuid(CBUUID* Uuid)
 		if ([Uuid isEqualToString:@"180D"]) { bHeartStrap = true; Device.Services |= WLBle::ServiceHeartRate; }
 		if ([Uuid isEqualToString:@"1816"]) { bSpeedCadence = true; Device.Services |= WLBle::ServiceSpeedCadence; }
 		if (IsClickService(Service)) { bClick = true; }
+		if (IsClickV2Service(Service)) { bClick = true; bClickV2 = true; }
 	}
 	{
 		FScopeLock Lock(&GDevicesLock);
@@ -565,17 +663,28 @@ static NSString* ShortUuid(CBUUID* Uuid)
 	{
 		return;
 	}
-	// 2.8: recognize the Click by its service or its name (the advertisement sometimes omits the service)
+	// 2.8/131.1: recognize the Click by its service or its name (the advertisement sometimes omits the service)
 	const bool bClickByName = Name.length > 0
 		&& [Name rangeOfString:@"Zwift Click" options:NSCaseInsensitiveSearch].location != NSNotFound;
-	if (GWatchButtons && Buttons == nil && ButtonAttempts < 5 && (bClick || bClickByName)
-		&& peripheral != Connected && peripheral != Sensor)
+	if (GWatchButtons && (bClick || bClickByName) && peripheral != Connected && peripheral != Sensor
+		&& [self clickSlotFor:peripheral] < 0)
 	{
-		UE_LOG(LogTemp, Display, TEXT("WL BLE Click found, connecting %s"), *ToFString(Name));
-		Buttons = [peripheral retain];
-		peripheral.delegate = self;
-		[Central connectPeripheral:peripheral options:nil];
-		[self updateScan];
+		if (bClickV2)
+		{
+			bClickV2Seen = true;
+		}
+		const int32 Slot = [self freeClickSlot:ClickSide];
+		if (Slot >= 0)
+		{
+			FClickSlot& S = ClickSlots[Slot];
+			UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s found, connecting %s"), ClickSideLabel(ClickSide), *ToFString(Name));
+			S.Peripheral = [peripheral retain];
+			S.bV2 = bClickV2;
+			S.Side = ClickSide;
+			peripheral.delegate = self;
+			[Central connectPeripheral:peripheral options:nil];
+			[self updateScan];
+		}
 	}
 	if (bWantedPower)
 	{
@@ -648,16 +757,19 @@ static NSString* ShortUuid(CBUUID* Uuid)
 - (void)centralManager:(CBCentralManager*)central didConnectPeripheral:(CBPeripheral*)peripheral
 {
 	(void)central;
-	if (Buttons == peripheral)
+	const int32 ClickSlot = [self clickSlotFor:peripheral];
+	if (ClickSlot >= 0)
 	{
-		[ButtonCharacteristics removeAllObjects];
-		bButtonPlus = false;
-		bButtonMinus = false;
-		bClickUnlocked = false; // re-register after Bluetooth off/on
-		ClickRetries = 0;
+		FClickSlot& S = ClickSlots[ClickSlot];
+		[S.Characteristics removeAllObjects];
+		S.bUnlocked = false; // re-register after Bluetooth off/on
+		S.bAcked = false;
+		S.bResetSent = false;
+		S.Retries = 0;
+		S.Activity = CFAbsoluteTimeGetCurrent();
 		peripheral.delegate = self;
 		[peripheral discoverServices:nil];
-		UE_LOG(LogTemp, Display, TEXT("WL BLE Click connected %s"), *ToFString(peripheral.name));
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s connected %s"), ClickSideLabel(S.Side), *ToFString(peripheral.name));
 		[self updateScan];
 		return;
 	}
@@ -740,15 +852,16 @@ static NSString* ShortUuid(CBUUID* Uuid)
 	{
 		return;
 	}
+	const int32 ClickSlot = [self clickSlotFor:peripheral];
 	NSMutableDictionary* Destination = peripheral == Sensor ? SensorCharacteristics
-		: peripheral == Buttons ? ButtonCharacteristics : Characteristics;
+		: ClickSlot >= 0 ? ClickSlots[ClickSlot].Characteristics : Characteristics;
 	if (error != nil)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("WL BLE characteristics failed %s"), *ToFString(error.localizedDescription));
 	}
 	for (CBCharacteristic* Characteristic in service.characteristics)
 	{
-		NSString* Key = peripheral == Buttons ? FullUuid(Characteristic.UUID) : ShortUuid(Characteristic.UUID);
+		NSString* Key = ClickSlot >= 0 ? FullUuid(Characteristic.UUID) : ShortUuid(Characteristic.UUID);
 		[Destination setObject:Characteristic forKey:Key];
 		// 2.5: a control point on the power source means ERG and incline work
 		if (peripheral != Sensor && [ShortUuid(Characteristic.UUID) isEqualToString:@"2AD9"])
@@ -767,28 +880,168 @@ static NSString* ShortUuid(CBUUID* Uuid)
 			[peripheral readValueForCharacteristic:Characteristic];
 		}
 	}
-	if (peripheral == Buttons)
+	if (ClickSlot >= 0)
 	{
-		[self clickHandshake];
+		// 131.1: the OAD channel only exists on Click v2 pods (sync-tx 0004 is on Click v1 as well)
+		FClickSlot& S = ClickSlots[ClickSlot];
+		if ([S.Characteristics objectForKey:ClickOadUuid] != nil)
+		{
+			S.bV2 = true;
+			bClickV2Seen = true;
+		}
+		[self clickHandshake:ClickSlot];
 	}
 }
 
-// Click remote v1: only after the handshake does the control point send buttons (no bonding, plaintext)
-- (void)clickHandshake
+// 2.8/131.1: Click remote: v1 opens its buttons after plain "RideOn"; v2 (a pair of pods) needs the plain
+// session opening (RideOn 02 03, then 00 08 00 and 00 08 10, plus FF 04 00) after the async channel is
+// subscribed. No bonding and no encryption on either.
+- (void)clickHandshake:(int32)Slot
 {
-	CBCharacteristic* Notify = [ButtonCharacteristics objectForKey:@"00000002-19ca-4651-86e5-fa29dcdd09d1"];
-	CBCharacteristic* Control = [ButtonCharacteristics objectForKey:@"00000003-19ca-4651-86e5-fa29dcdd09d1"];
-	if (bClickUnlocked || Buttons == nil || Notify == nil || Control == nil || !Notify.isNotifying)
+	FClickSlot& S = ClickSlots[Slot];
+	CBCharacteristic* Notify = [S.Characteristics objectForKey:ClickNotifyUuid];
+	if (S.bUnlocked || S.Peripheral == nil || Notify == nil || !Notify.isNotifying
+		|| [S.Characteristics objectForKey:ClickControlUuid] == nil)
 	{
 		return;
 	}
-	bClickUnlocked = true;
-	const TArray<uint8> Handshake = WLBleParse::ClickHandshake();
+	S.bUnlocked = true;
+	S.Attempts = 0;
+	S.Activity = CFAbsoluteTimeGetCurrent();
+	if (!S.bV2)
+	{
+		[self clickWrite:Slot data:WLBleParse::ClickHandshake()];
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s registered"), ClickSideLabel(S.Side));
+		return;
+	}
+	CBPeripheral* Pod = S.Peripheral;
+	[self clickWrite:Slot data:WLBleParse::ClickV2Open()];
+	// the steps run on GQueue, so the slot check is enough to drop timers of an old connection
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(0.1 * NSEC_PER_SEC)), GQueue, ^{
+		NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
+		if (ClickSlots[Slot].Peripheral == Pod) { [self clickWrite:Slot data:WLBleParse::ClickV2Step1()]; }
+		[Pool release];
+	});
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(0.2 * NSEC_PER_SEC)), GQueue, ^{
+		NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
+		if (ClickSlots[Slot].Peripheral == Pod) { [self clickWrite:Slot data:WLBleParse::ClickV2Step2()]; }
+		[Pool release];
+	});
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(0.3 * NSEC_PER_SEC)), GQueue, ^{
+		NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
+		if (ClickSlots[Slot].Peripheral == Pod) { [self clickAck:Slot]; }
+		[Pool release];
+	});
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(3.0 * NSEC_PER_SEC)), GQueue, ^{
+		NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
+		if (ClickSlots[Slot].Peripheral == Pod) { [self clickKeepalive:Slot]; }
+		[Pool release];
+	});
+	UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s v2 registered"), ClickSideLabel(S.Side));
+}
+
+- (void)clickWrite:(int32)Slot data:(const TArray<uint8>&)Data
+{
+	FClickSlot& S = ClickSlots[Slot];
+	CBCharacteristic* Control = [S.Characteristics objectForKey:ClickControlUuid];
+	if (S.Peripheral == nil || Control == nil || Data.Num() == 0)
+	{
+		return;
+	}
 	const CBCharacteristicWriteType Type = (Control.properties & CBCharacteristicPropertyWrite)
 		? CBCharacteristicWriteWithResponse : CBCharacteristicWriteWithoutResponse;
-	[Buttons writeValue:[NSData dataWithBytes:Handshake.GetData() length:Handshake.Num()]
+	[S.Peripheral writeValue:[NSData dataWithBytes:Data.GetData() length:Data.Num()]
 		forCharacteristic:Control type:Type];
-	UE_LOG(LogTemp, Display, TEXT("WL BLE Click registered"));
+}
+
+- (void)clickAck:(int32)Slot
+{
+	FClickSlot& S = ClickSlots[Slot];
+	if (S.bV2 && !S.bAcked)
+	{
+		S.bAcked = true;
+		[self clickWrite:Slot data:WLBleParse::ClickV2Ack()];
+	}
+}
+
+// the pod announced that it stopped its button stream (locked unless Zwift unlocked it): reboot it
+- (void)clickStopped:(int32)Slot
+{
+	FClickSlot& S = ClickSlots[Slot];
+	if (!S.bV2 || S.bResetSent || S.Peripheral == nil)
+	{
+		return;
+	}
+	S.bResetSent = true;
+	UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s stopped, reset"), ClickSideLabel(S.Side));
+	[self clickWrite:Slot data:WLBleParse::ClickReset()];
+}
+
+// 131.1: without Zwift a pod switches itself off ~60 s after its last own transmission. Before that,
+// reset it on our schedule so it reboots and reconnects while nobody is pressing; while frames
+// arrive, a bare RideOn write every 3 s only proves that the link is still alive.
+- (void)clickKeepalive:(int32)Slot
+{
+	FClickSlot& S = ClickSlots[Slot];
+	CBPeripheral* Pod = S.Peripheral;
+	if (Pod == nil || !S.bV2 || !S.bUnlocked || S.bResetSent)
+	{
+		return;
+	}
+	if (CFAbsoluteTimeGetCurrent() - S.Activity >= 55.0)
+	{
+		S.bResetSent = true;
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s idle, reset"), ClickSideLabel(S.Side));
+		[self clickWrite:Slot data:WLBleParse::ClickReset()];
+		return;
+	}
+	[self clickWrite:Slot data:WLBleParse::ClickHandshake()];
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(3.0 * NSEC_PER_SEC)), GQueue, ^{
+		NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
+		if (ClickSlots[Slot].Peripheral == Pod) { [self clickKeepalive:Slot]; }
+		[Pool release];
+	});
+}
+
+- (void)dropClick:(int32)Slot failed:(bool)bFailed
+{
+	FClickSlot& S = ClickSlots[Slot];
+	if (S.Peripheral == nil)
+	{
+		return;
+	}
+	if (bFailed)
+	{
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s failed %s"), ClickSideLabel(S.Side), *ToFString(S.Peripheral.name));
+	}
+	S.Peripheral.delegate = nil;
+	[Central cancelPeripheralConnection:S.Peripheral];
+	[S.Peripheral release];
+	S.Peripheral = nil;
+	[S.Characteristics removeAllObjects];
+	S.bUnlocked = false;
+	S.bAcked = false;
+	S.bResetSent = false;
+	ClickButtons.Reset(Slot);
+	if (!bFailed)
+	{
+		[self updateScan]; // a Click that is still wanted is searched for again
+		return;
+	}
+	if (++S.Attempts >= 5)
+	{
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click unreachable, giving up scan"));
+		[self updateScan];
+		return;
+	}
+	// as with a flaky strap: a short pause instead of connection attempts every second
+	bScanWanted = false;
+	[Central stopScan];
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(2.0 * NSEC_PER_SEC)), GQueue, ^{
+		NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
+		[self updateScan];
+		[Pool release];
+	});
 }
 
 - (void)peripheral:(CBPeripheral*)peripheral didUpdateNotificationStateForCharacteristic:(CBCharacteristic*)characteristic error:(NSError*)error
@@ -803,9 +1056,10 @@ static NSString* ShortUuid(CBUUID* Uuid)
 			*ToFString(ShortUuid(characteristic.UUID)), *ToFString(error.localizedDescription));
 		return;
 	}
-	if (characteristic.isNotifying && peripheral == Buttons)
+	const int32 ClickSlot = [self clickSlotFor:peripheral];
+	if (characteristic.isNotifying && ClickSlot >= 0)
 	{
-		[self clickHandshake];
+		[self clickHandshake:ClickSlot];
 	}
 	// control may only be used once the control point is subscribed
 	if (characteristic.isNotifying && !bControlRequested && [ShortUuid(characteristic.UUID) isEqualToString:@"2AD9"])
@@ -830,19 +1084,24 @@ static NSString* ShortUuid(CBUUID* Uuid)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("WL BLE write %s: %s"),
 			*ToFString(ShortUuid(characteristic.UUID)), *ToFString(error.localizedDescription));
-		if (peripheral == Buttons)
+		const int32 ClickSlot = [self clickSlotFor:peripheral];
+		if (ClickSlot >= 0)
 		{
 			// repeat the handshake: without it the Click sends no buttons. Give up after three
 			// failed attempts, otherwise the retry keeps writing and logging every second.
-			bClickUnlocked = false;
-			if (++ClickRetries >= 3)
+			FClickSlot& S = ClickSlots[ClickSlot];
+			S.bUnlocked = false;
+			if (++S.Retries >= 3)
 			{
 				UE_LOG(LogTemp, Display, TEXT("WL BLE Click handshake failed, giving up"));
 				return;
 			}
 			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(1.0 * NSEC_PER_SEC)), GQueue, ^{
 				NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
-				[self clickHandshake];
+				if (ClickSlots[ClickSlot].Peripheral == peripheral)
+				{
+					[self clickHandshake:ClickSlot];
+				}
 				[Pool release];
 			});
 		}
@@ -872,24 +1131,68 @@ static NSString* ShortUuid(CBUUID* Uuid)
 		return;
 	}
 
-	if (peripheral == Buttons) // Click remote: buttons only, no measurements
+	const int32 ClickSlot = [self clickSlotFor:peripheral];
+	if (ClickSlot >= 0) // Click remote: buttons only, no measurements
 	{
-		bool bPlus = false;
-		bool bMinus = false;
-		if (WLBleParse::ClickButton(Bytes, Size, bPlus, bMinus))
+		FClickSlot& S = ClickSlots[ClickSlot];
+		const FString Key = ToFString(FullUuid(characteristic.UUID));
+		if (Key == TEXT("00000004-19ca-4651-86e5-fa29dcdd09d1"))
 		{
-			ButtonAttempts = 0; // the Click works, a flaky device counts from scratch again
-			// only the edge counts; the Click repeats the state in a burst
-			if (bPlus && !bButtonPlus && GButtonRight < 4)
+			// sync-tx: the pod echoes RideOn when the plain session is open; FF 05 may report a stop too
+			if (Size >= 6 && FMemory::Memcmp(Bytes, "RideOn", 6) == 0)
 			{
-				++GButtonRight;
+				[self clickAck:ClickSlot];
 			}
-			if (bMinus && !bButtonMinus && GButtonLeft < 4)
+			else if (WLBleParse::ClickV2Stopped(Bytes, Size))
 			{
-				++GButtonLeft;
+				[self clickStopped:ClickSlot];
 			}
-			bButtonPlus = bPlus;
-			bButtonMinus = bMinus;
+			return;
+		}
+		if (Key != TEXT("00000002-19ca-4651-86e5-fa29dcdd09d1"))
+		{
+			return; // OAD notifications of a v2 pod are none of our business
+		}
+		if (WLBleParse::ClickV2Challenge(Bytes, Size))
+		{
+			S.bAcked = false; // a new challenge needs a fresh ack
+			[self clickAck:ClickSlot];
+			return;
+		}
+		if (WLBleParse::ClickV2Stopped(Bytes, Size))
+		{
+			[self clickStopped:ClickSlot];
+			return;
+		}
+		uint32 Pressed = 0;
+		bool bFrame = false;
+		if (S.bV2)
+		{
+			bFrame = WLBleParse::ClickV2Button(Bytes, Size, Pressed);
+		}
+		else
+		{
+			bool bPlus = false;
+			bool bMinus = false;
+			bFrame = WLBleParse::ClickButton(Bytes, Size, bPlus, bMinus);
+			Pressed = (bPlus ? WLBleParse::ClickRight : 0u) | (bMinus ? WLBleParse::ClickLeft : 0u);
+		}
+		if (bFrame)
+		{
+			// 131.1: only a button frame is the pod's own transmission, and only that keeps it awake
+			UE_LOG(LogTemp, Verbose, TEXT("WL BLE Click%s frame 0x%08x"), ClickSideLabel(S.Side), Pressed);
+			S.Activity = Now;
+			S.Attempts = 0; // the Click works, a flaky device counts from scratch again
+			// 2.8: a v1 Click's + and - act like arrow right/left as before. 131.1: the v2 pair mirrors
+			// every press, so ClickButtons fires a button only once across both pods
+			for (uint32 Bits = ClickButtons.Update(ClickSlot, Pressed); Bits != 0; Bits &= Bits - 1)
+			{
+				const WLBle::EButton Button = WLBle::ClickButtonForBit(Bits & ~(Bits - 1));
+				if (Button != WLBle::EButton::None)
+				{
+					WLBle::PushButton(Button);
+				}
+			}
 		}
 		return;
 	}
@@ -1016,28 +1319,10 @@ static NSString* ShortUuid(CBUUID* Uuid)
 		UE_LOG(LogTemp, Warning, TEXT("WL BLE %s: stale pairing in macOS, remove the device in the system Bluetooth settings"),
 			*ToFString(peripheral.name));
 	}
-	if (Buttons == peripheral)
+	const int32 ClickSlot = [self clickSlotFor:peripheral];
+	if (ClickSlot >= 0)
 	{
-		[Buttons release];
-		Buttons = nil;
-		[ButtonCharacteristics removeAllObjects];
-		bButtonPlus = false;
-		bButtonMinus = false;
-		bClickUnlocked = false;
-		if (++ButtonAttempts >= 5)
-		{
-			UE_LOG(LogTemp, Display, TEXT("WL BLE Click unreachable, giving up scan"));
-			[self updateScan];
-			return;
-		}
-		// as with a flaky strap: a short pause instead of connection attempts every second
-		bScanWanted = false;
-		[Central stopScan];
-		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(2.0 * NSEC_PER_SEC)), GQueue, ^{
-			NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
-			[self updateScan];
-			[Pool release];
-		});
+		[self dropClick:ClickSlot failed:true];
 		return;
 	}
 	if (Sensor == peripheral)
@@ -1087,17 +1372,12 @@ static NSString* ShortUuid(CBUUID* Uuid)
 {
 	(void)central;
 	(void)error;
-	if (Buttons == peripheral)
+	const int32 ClickSlot = [self clickSlotFor:peripheral];
+	if (ClickSlot >= 0)
 	{
-		UE_LOG(LogTemp, Display, TEXT("WL BLE Click disconnected %s"), *ToFString(peripheral.name));
-		Buttons.delegate = nil;
-		[Buttons release];
-		Buttons = nil;
-		[ButtonCharacteristics removeAllObjects];
-		bButtonPlus = false;
-		bButtonMinus = false;
-		bClickUnlocked = false;
-		[self updateScan]; // a Click that is still wanted is searched for again
+		UE_LOG(LogTemp, Display, TEXT("WL BLE Click%s disconnected %s"),
+			ClickSideLabel(ClickSlots[ClickSlot].Side), *ToFString(peripheral.name));
+		[self dropClick:ClickSlot failed:false];
 		return;
 	}
 	if (Sensor == peripheral)
@@ -1162,6 +1442,9 @@ bool WLBle::Start()
 
 void WLBle::Stop()
 {
+	while (TakeButton() != EButton::None)
+	{
+	}
 	if (!GDelegate)
 	{
 		return;
@@ -1171,7 +1454,6 @@ void WLBle::Stop()
 		GDelegate->bScanWanted = false;
 		GDelegate->bReconnect = false;
 		GDelegate->ConnectAttempts = 0;
-		GDelegate->ButtonAttempts = 0;
 		[GDelegate->Central stopScan];
 		{
 			// 48.2: the app tears the connection down, nothing stays pinned in the device list
@@ -1207,19 +1489,25 @@ void WLBle::Stop()
 		}
 		[GDelegate->SensorCharacteristics removeAllObjects];
 		GDelegate->SensorServices = 0;
-		if (GDelegate->Buttons)
+		for (int32 Slot = 0; Slot < 2; ++Slot)
 		{
-			GDelegate->Buttons.delegate = nil;
-			[GDelegate->Central cancelPeripheralConnection:GDelegate->Buttons];
-			[GDelegate->Buttons release];
-			GDelegate->Buttons = nil;
+			FClickSlot& S = GDelegate->ClickSlots[Slot];
+			if (S.Peripheral != nil)
+			{
+				S.Peripheral.delegate = nil;
+				[GDelegate->Central cancelPeripheralConnection:S.Peripheral];
+				[S.Peripheral release];
+				S.Peripheral = nil;
+			}
+			[S.Characteristics removeAllObjects];
+			S.bUnlocked = false;
+			S.bAcked = false;
+			S.bResetSent = false;
+			S.Attempts = 0;
+			S.Retries = 0;
+			GDelegate->ClickButtons.Reset(Slot);
 		}
-		[GDelegate->ButtonCharacteristics removeAllObjects];
-		GDelegate->bButtonPlus = false;
-		GDelegate->bButtonMinus = false;
-		GDelegate->bClickUnlocked = false;
-		GButtonLeft = 0;
-		GButtonRight = 0;
+		GDelegate->bClickV2Seen = false;
 		GDelegate->bPairing = false;
 		[GDelegate dropPowerCandidate];
 		GDelegate->bPowerGrace = false;
@@ -1360,7 +1648,10 @@ void WLBle::SetPairing(bool bPairing)
 		GDelegate->bPairing = bPairing;
 		if (bPairing)
 		{
-			GDelegate->ButtonAttempts = 0; // device picker is a fresh attempt
+			for (int32 Slot = 0; Slot < 2; ++Slot)
+			{
+				GDelegate->ClickSlots[Slot].Attempts = 0; // device picker is a fresh attempt
+			}
 		}
 		[GDelegate updateScan];
 		[Pool release];
@@ -1450,6 +1741,12 @@ int32 WLBle::SpinDownState()
 
 void WLBle::WatchButtons(bool bWatch)
 {
+	if (!bWatch)
+	{
+		while (TakeButton() != EButton::None)
+		{
+		}
+	}
 	if (!GDelegate)
 	{
 		return;
@@ -1459,38 +1756,34 @@ void WLBle::WatchButtons(bool bWatch)
 		NSAutoreleasePool* Pool = [[NSAutoreleasePool alloc] init];
 		if (bWatch)
 		{
-			GDelegate->ButtonAttempts = 0;
+			for (int32 Slot = 0; Slot < 2; ++Slot)
+			{
+				GDelegate->ClickSlots[Slot].Attempts = 0;
+			}
 		}
-		if (!bWatch && GDelegate->Buttons != nil)
+		for (int32 Slot = 0; Slot < 2; ++Slot)
 		{
-			GDelegate->Buttons.delegate = nil;
-			[GDelegate->Central cancelPeripheralConnection:GDelegate->Buttons];
-			[GDelegate->Buttons release];
-			GDelegate->Buttons = nil;
-			[GDelegate->ButtonCharacteristics removeAllObjects];
-			GDelegate->bButtonPlus = false;
-			GDelegate->bButtonMinus = false;
-			GDelegate->bClickUnlocked = false;
+			if (!bWatch && GDelegate->ClickSlots[Slot].Peripheral != nil)
+			{
+				FClickSlot& S = GDelegate->ClickSlots[Slot];
+				S.Peripheral.delegate = nil;
+				[GDelegate->Central cancelPeripheralConnection:S.Peripheral];
+				[S.Peripheral release];
+				S.Peripheral = nil;
+				[S.Characteristics removeAllObjects];
+				S.bUnlocked = false;
+				S.bAcked = false;
+				S.bResetSent = false;
+				GDelegate->ClickButtons.Reset(Slot);
+			}
+		}
+		if (!bWatch)
+		{
+			GDelegate->bClickV2Seen = false;
 		}
 		[GDelegate updateScan];
 		[Pool release];
 	});
-}
-
-WLBle::EButton WLBle::TakeButton()
-{
-	// The game thread is the only consumer; the ANT/BLE thread only counts up
-	if (GButtonRight > 0)
-	{
-		GButtonRight--;
-		return EButton::Right;
-	}
-	if (GButtonLeft > 0)
-	{
-		GButtonLeft--;
-		return EButton::Left;
-	}
-	return EButton::None;
 }
 
 bool WLBle::HasData()
